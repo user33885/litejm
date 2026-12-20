@@ -3,10 +3,11 @@
   <h1>LiteJM</h1>
   <p>轻量级、纯客户端无服务端的第三方 JM 漫画阅读器</p>
   <p>
+    <a href="https://github.com/user33885/litejm/releases/latest"><img src="https://img.shields.io/github/v/release/user33885/litejm?color=E05A47&label=Release" alt="Release" /></a>
     <img src="https://img.shields.io/badge/Flutter-3.50+-02569B?logo=flutter&logoColor=white" alt="Flutter" />
     <img src="https://img.shields.io/badge/Dart-3.14+-0175C2?logo=dart&logoColor=white" alt="Dart" />
     <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Web-2EA44F" alt="Platform" />
-    <img src="https://img.shields.io/badge/Client-Serverless-E05A47" alt="Serverless" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT" /></a>
   </p>
 </div>
 
@@ -25,6 +26,13 @@
 - **账号与互动**：可选登录、每日签到、作品点赞、评论浏览与回复/发表。
 - **防失联网络层**：自动拉取官方最新 API 域名（`newsvr-2025.txt`）与动态图床（`/setting`），支持并发测速自动选优、故障节点自动降级、自定义域名管理，以及 Windows 系统代理自动识别与手动 HTTP 代理配置。
 - **自适应界面与隐私保护**：窄屏底部导航与宽屏侧边导航无缝切换，内置深色/浅色主题与封面隐私模糊开关。
+
+## 下载安装
+
+前往 [GitHub Releases](https://github.com/user33885/litejm/releases/latest) 下载最新发行版：
+
+- **Android**：下载 `LiteJM-v*-android.apk` 直接安装
+- **Windows (x64)**：下载 `LiteJM-v*-windows-x64-setup.exe`（安装版）或 `LiteJM-v*-windows-x64-portable.zip`（解压即用）
 
 ## 平台支持
 
@@ -113,3 +121,7 @@ dart run tool/web_preview_server.dart --port=8788
 ## 免责声明
 
 本项目仅用于跨平台客户端架构学习与个人阅读体验研究，不托管、存储或分发任何漫画媒体资源，所有网络数据均由用户终端直接请求第三方接口。请遵守所在地区的相关法律法规。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
