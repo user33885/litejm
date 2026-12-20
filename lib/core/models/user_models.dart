@@ -260,7 +260,7 @@ enum ReaderMode { webtoon, singlePage }
 class AppSettingsData {
   const AppSettingsData({
     this.themePreference = AppThemePreference.dark,
-    this.privacyBlur = false,
+    this.privacyBlur = true,
     this.readerMode = ReaderMode.webtoon,
     this.preloadCount = 3,
     this.proxyAddress = '',
@@ -312,7 +312,7 @@ class AppSettingsData {
         (e) => e.name == themeStr,
         orElse: () => AppThemePreference.dark,
       ),
-      privacyBlur: JsonParsers.asBool(json['privacyBlur']),
+      privacyBlur: JsonParsers.asBool(json['privacyBlur'], fallback: true),
       readerMode: ReaderMode.values.firstWhere(
         (e) => e.name == modeStr,
         orElse: () => ReaderMode.webtoon,

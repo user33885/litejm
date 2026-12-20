@@ -65,6 +65,7 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
     }
 
     setState(() {
+      _bytes = null;
       _failed = false;
     });
 

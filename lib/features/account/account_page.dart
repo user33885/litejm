@@ -283,6 +283,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                     children: [
                       Text(
                         user.username,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
@@ -291,6 +293,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       const SizedBox(height: 2),
                       Text(
                         'UID ${user.uid} · Lv.${user.level} ${user.levelName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
                           color: theme.colorScheme.onSurfaceVariant,
@@ -396,12 +400,17 @@ class _StatCell extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                fontFeatures: [FontFeature.tabularFigures()],
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ],

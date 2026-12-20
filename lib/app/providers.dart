@@ -62,6 +62,7 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
   final DomainManager _domainManager;
 
   Future<void> update(AppSettingsData next) async {
+    if (!mounted) return;
     state = next;
     await _store.saveSettings(next);
   }
@@ -94,11 +95,13 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
     await update(state.copyWith(preferredImageDomain: domain));
   }
 
-  Future<void> addCustomApiDomain(String domain) async {
-    _domainManager.addCustomApiDomain(domain);
+  Future<bool> addCustomApiDomain(String domain) async {
+    final ok = _domainManager.addCustomApiDomain(domain);
+    if (!ok) return false;
     await update(
       state.copyWith(customApiDomains: _domainManager.customApiDomains),
     );
+    return true;
   }
 
   Future<void> removeCustomApiDomain(String domain) async {
@@ -111,11 +114,13 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
     );
   }
 
-  Future<void> addCustomImageDomain(String domain) async {
-    _domainManager.addCustomImageDomain(domain);
+  Future<bool> addCustomImageDomain(String domain) async {
+    final ok = _domainManager.addCustomImageDomain(domain);
+    if (!ok) return false;
     await update(
       state.copyWith(customImageDomains: _domainManager.customImageDomains),
     );
+    return true;
   }
 
   Future<void> removeCustomImageDomain(String domain) async {
@@ -155,6 +160,7 @@ class AuthNotifier extends StateNotifier<UserProfile?> {
     required String password,
   }) async {
     final profile = await _api.login(username: username, password: password);
+    if (!mounted) return profile;
     state = profile;
     await _store.saveUserProfile(profile);
     await _store.saveSessionCookies(_http.cookies);
@@ -163,6 +169,7 @@ class AuthNotifier extends StateNotifier<UserProfile?> {
 
   Future<void> logout() async {
     await _api.logout();
+    if (!mounted) return;
     state = null;
     await _store.saveUserProfile(null);
     await _store.saveSessionCookies(const {});
@@ -187,6 +194,7 @@ class ReadingHistoryNotifier extends StateNotifier<List<ReadingHistoryItem>> {
   final LocalStore _store;
 
   Future<void> record(ReadingHistoryItem item) async {
+    if (!mounted) return;
     final next = [
       item,
       ...state.where((e) => e.albumId != item.albumId),
@@ -196,12 +204,14 @@ class ReadingHistoryNotifier extends StateNotifier<List<ReadingHistoryItem>> {
   }
 
   Future<void> remove(String albumId) async {
+    if (!mounted) return;
     final next = state.where((e) => e.albumId != albumId).toList();
     state = next;
     await _store.saveHistory(next);
   }
 
   Future<void> clearAll() async {
+    if (!mounted) return;
     state = const [];
     await _store.saveHistory(const []);
   }
@@ -230,6 +240,7 @@ class SearchHistoryNotifier extends StateNotifier<List<String>> {
   final LocalStore _store;
 
   Future<void> add(String query) async {
+    if (!mounted) return;
     final clean = query.trim();
     if (clean.isEmpty) return;
     final next = [clean, ...state.where((e) => e != clean)].take(20).toList();
@@ -238,12 +249,14 @@ class SearchHistoryNotifier extends StateNotifier<List<String>> {
   }
 
   Future<void> remove(String query) async {
+    if (!mounted) return;
     final next = state.where((e) => e != query).toList();
     state = next;
     await _store.saveSearchHistory(next);
   }
 
   Future<void> clear() async {
+    if (!mounted) return;
     state = const [];
     await _store.saveSearchHistory(const []);
   }
@@ -357,6 +370,7 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
           }
           totalBytes += bytes.length;
           completed++;
+          if (!mounted) return;
           final updated = Map<String, DownloadProgress>.from(
             state.activeDownloads,
           );
@@ -370,6 +384,7 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
       }
 
       await Future.wait(List.generate(concurrency, (_) => worker()));
+      if (!mounted) return;
 
       final meta = CachedChapterMeta(
         albumId: albumId,
@@ -396,16 +411,19 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
       );
       await _store.saveCachedChapters(nextChapters);
     } catch (e) {
-      final nextActive =
-          Map<String, DownloadProgress>.from(state.activeDownloads)
-            ..remove(chapterId);
-      state = state.copyWith(activeDownloads: nextActive);
+      if (mounted) {
+        final nextActive =
+            Map<String, DownloadProgress>.from(state.activeDownloads)
+              ..remove(chapterId);
+        state = state.copyWith(activeDownloads: nextActive);
+      }
       rethrow;
     }
   }
 
   Future<void> removeChapter(String chapterId) async {
     await _byteCache.removeByPrefix('photo_${chapterId}_');
+    if (!mounted) return;
     final next = state.chapters.where((c) => c.chapterId != chapterId).toList();
     state = state.copyWith(chapters: next);
     await _store.saveCachedChapters(next);
@@ -413,6 +431,7 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
 
   Future<void> clearAll() async {
     await _byteCache.clearAll();
+    if (!mounted) return;
     state = state.copyWith(chapters: const []);
     await _store.saveCachedChapters(const []);
   }

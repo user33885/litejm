@@ -80,7 +80,7 @@ GoRouter createAppRouter() {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '';
-          return DetailPage(albumId: id);
+          return DetailPage(key: ValueKey('album_$id'), albumId: id);
         },
       ),
       GoRoute(
@@ -90,6 +90,7 @@ GoRouter createAppRouter() {
           final chapterId = state.pathParameters['chapterId'] ?? '';
           final qp = state.uri.queryParameters;
           return ReaderPage(
+            key: ValueKey('reader_$chapterId'),
             chapterId: chapterId,
             albumId: qp['albumId'] ?? chapterId,
             albumTitle: qp['albumTitle'] ?? '',

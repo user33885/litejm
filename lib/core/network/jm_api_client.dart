@@ -370,10 +370,10 @@ class JmApiClient {
     final map = JsonParsers.asMap(chapterDecoded);
     final images = JsonParsers.asStringList(map['images']);
     final scrambleId = await _fetchScrambleIdFallback(cleanId);
-    final series = JsonParsers.asList(map['series'])
-        .map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e)))
-        .where((e) => e.id.isNotEmpty)
-        .toList();
+    final series = AlbumEpisode.dedupeById(
+      JsonParsers.asList(map['series'])
+          .map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e))),
+    );
 
     return ChapterRead(
       id: JsonParsers.asString(map['id'], fallback: cleanId),
@@ -511,6 +511,7 @@ class JmApiClient {
     } finally {
       httpClient.clearCookies();
       _initialized = false;
+      _initCompleter = null;
     }
   }
 

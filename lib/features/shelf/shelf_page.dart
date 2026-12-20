@@ -91,15 +91,18 @@ class _HistoryTab extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              Text(
-                '本地精确记录 ${history.length} 部',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Expanded(
+                child: Text(
+                  '本地精确记录 ${history.length} 部',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-              const Spacer(),
               TextButton(
                 onPressed: () =>
                     ref.read(readingHistoryProvider.notifier).clearAll(),
@@ -392,6 +395,18 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.listen<UserProfile?>(authProvider, (prev, next) {
+      if (prev == null && next != null) {
+        _load(refresh: true);
+      } else if (prev != null && next == null) {
+        setState(() {
+          _items = const [];
+          _folders = const [];
+          _total = 0;
+          _error = null;
+        });
+      }
+    });
     final user = ref.watch(authProvider);
     final theme = Theme.of(context);
 
@@ -477,30 +492,32 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   ...JmConfig.favoriteSortOptions.map(
-                    (s) => Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(s.label),
-                        selected: _orderBy == s.id,
-                        onSelected: (_) {
-                          if (_orderBy != s.id) {
-                            setState(() => _orderBy = s.id);
-                            _load(refresh: true);
-                          }
-                        },
-                      ),
+                    (s) => ChoiceChip(
+                      label: Text(s.label),
+                      selected: _orderBy == s.id,
+                      onSelected: (_) {
+                        if (_orderBy != s.id) {
+                          setState(() => _orderBy = s.id);
+                          _load(refresh: true);
+                        }
+                      },
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    '共 $_total 部',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Text(
+                      '共 $_total 部',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],
@@ -621,15 +638,18 @@ class _OfflineCacheTab extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              Text(
-                '已缓存 ${cacheState.chapters.length} 话',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Expanded(
+                child: Text(
+                  '已缓存 ${cacheState.chapters.length} 话',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
-              const Spacer(),
               TextButton(
                 onPressed: () =>
                     ref.read(offlineCacheProvider.notifier).clearAll(),
@@ -651,53 +671,89 @@ class _OfflineCacheTab extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: theme.colorScheme.outline),
                 ),
-                child: ListTile(
-                  leading: SizedBox(
-                    width: 44,
-                    height: 58,
-                    child: JmCoverImage(
-                      albumId: meta.albumId,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  title: Text(
-                    meta.albumTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '${meta.chapterName} · ${meta.cachedCount} 页 · ${formatBytes(meta.totalBytes)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
                     children: [
-                      OutlinedButton(
-                        onPressed: () {
-                          final q = Uri(
-                            queryParameters: {
-                              'albumId': meta.albumId,
-                              'albumTitle': meta.albumTitle,
-                              'chapterName': meta.chapterName,
-                              'page': '0',
-                            },
-                          ).query;
-                          context.push('/reader/${meta.chapterId}?$q');
-                        },
-                        child: const Text('离线读'),
+                      SizedBox(
+                        width: 52,
+                        height: 68,
+                        child: JmCoverImage(
+                          albumId: meta.albumId,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
                       ),
-                      IconButton(
-                        onPressed: () => ref
-                            .read(offlineCacheProvider.notifier)
-                            .removeChapter(meta.chapterId),
-                        icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              meta.albumTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${meta.chapterName} · ${meta.cachedCount} 页 · ${formatBytes(meta.totalBytes)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton(
+                            onPressed: () {
+                              final q = Uri(
+                                queryParameters: {
+                                  'albumId': meta.albumId,
+                                  'albumTitle': meta.albumTitle,
+                                  'chapterName': meta.chapterName,
+                                  'page': '0',
+                                },
+                              ).query;
+                              context.push('/reader/${meta.chapterId}?$q');
+                            },
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                            ),
+                            child: const Text(
+                              '离线读',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => ref
+                                .read(offlineCacheProvider.notifier)
+                                .removeChapter(meta.chapterId),
+                            iconSize: 18,
+                            visualDensity: VisualDensity.compact,
+                            tooltip: '删除缓存',
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

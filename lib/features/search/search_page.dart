@@ -80,9 +80,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       _controller.text = query;
       ref.read(searchHistoryProvider.notifier).add(query);
       final directId = JmConfig.tryParseJmId(query);
-      if (directId != null &&
-          (RegExp(r'^\d{4,}$').hasMatch(query) ||
-              query.toLowerCase().startsWith('jm'))) {
+      final looksLikeExplicitJmId = directId != null &&
+          (query.toLowerCase().startsWith('jm') ||
+              query.contains('http') ||
+              RegExp(r'^\d{5,}$').hasMatch(query));
+      if (looksLikeExplicitJmId) {
         if (mounted) {
           context.push('/album/$directId');
         }

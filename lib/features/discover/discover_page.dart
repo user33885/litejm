@@ -36,60 +36,71 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
     final settings = ref.watch(settingsProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final compactAppBar = screenWidth < 520;
 
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 16,
-        title: Row(
-          children: [
-            const Text('发现'),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 340),
-                  child: InkWell(
-                    onTap: () => context.push('/search'),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      height: 36,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: theme.colorScheme.outline),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.search_rounded,
-                            size: 17,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '搜索作品、作者、标签或 JM 编号',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: theme.colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w400,
-                              ),
+        title: compactAppBar
+            ? const Text('LiteJM')
+            : Row(
+                children: [
+                  const Text('发现'),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 340),
+                        child: InkWell(
+                          onTap: () => context.push('/search'),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(8),
+                              border:
+                                  Border.all(color: theme.colorScheme.outline),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.search_rounded,
+                                  size: 17,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '搜索作品、作者、标签或 JM 编号',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ),
-          ],
-        ),
         actions: [
+          if (compactAppBar)
+            IconButton(
+              onPressed: () => context.push('/search'),
+              icon: const Icon(Icons.search_rounded, size: 21),
+              tooltip: '搜索',
+            ),
           IconButton(
             onPressed: () =>
                 ref.read(settingsProvider.notifier).togglePrivacyBlur(),
@@ -627,15 +638,20 @@ class _WeeklyTabState extends ConsumerState<_WeeklyTab>
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(
-                width: 220,
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 256, minWidth: 190),
                 child: DropdownButtonFormField<String>(
+                  key: ValueKey(_selectedIssueId),
                   initialValue: _selectedIssueId,
                   isExpanded: true,
                   decoration: const InputDecoration(
-                    labelText: '选择期刊',
+                    prefixIcon: Icon(Icons.calendar_today_outlined, size: 15),
+                    prefixIconConstraints: BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 34,
+                    ),
                     contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 10,
                       vertical: 8,
                     ),
                   ),
@@ -760,14 +776,18 @@ class _RandomTabState extends ConsumerState<_RandomTab>
           ),
           child: Row(
             children: [
-              Text(
-                '随机为你抽取 ${_items.length} 部作品',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: theme.colorScheme.onSurfaceVariant,
+              Expanded(
+                child: Text(
+                  '随机为你抽取 ${_items.length} 部作品',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: _loading ? null : _load,
                 icon: const Icon(Icons.shuffle_rounded, size: 16),

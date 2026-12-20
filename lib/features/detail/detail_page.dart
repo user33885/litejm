@@ -41,6 +41,16 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   }
 
   @override
+  void didUpdateWidget(covariant DetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.albumId != widget.albumId) {
+      _replyTarget = null;
+      _comments = const [];
+      _loadAlbum();
+    }
+  }
+
+  @override
   void dispose() {
     _commentController.dispose();
     super.dispose();
@@ -294,13 +304,68 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     ),
                   );
 
+                  final actionButtons = Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => _openReader(
+                          album,
+                          primaryEp,
+                          initialPage: resumePage,
+                        ),
+                        icon: const Icon(Icons.menu_book_rounded, size: 18),
+                        label: Text(
+                          history != null
+                              ? '继续阅读 · ${primaryEp.displayTitle} P.${resumePage + 1}'
+                              : '开始阅读',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _actionBusy ? null : _toggleFavorite,
+                        icon: Icon(
+                          album.isFavorite
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_border_rounded,
+                          size: 18,
+                          color: album.isFavorite
+                              ? theme.colorScheme.primary
+                              : null,
+                        ),
+                        label: Text(album.isFavorite ? '已收藏' : '收藏'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _actionBusy ? null : _likeAlbum,
+                        icon: Icon(
+                          album.liked
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 18,
+                          color: album.liked
+                              ? theme.colorScheme.primary
+                              : null,
+                        ),
+                        label: Text(album.liked ? '已赞' : '点赞'),
+                      ),
+                      if (episodes.length == 1)
+                        _ChapterCacheButton(
+                          chapterId: episodes.first.id,
+                          cacheState: cacheState,
+                          onDownload: () =>
+                              _downloadEpisode(album, episodes.first),
+                        ),
+                    ],
+                  );
+
                   final meta = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         album.name,
                         style: TextStyle(
-                          fontSize: wide ? 20 : 17,
+                          fontSize: wide ? 20 : 16.5,
                           fontWeight: FontWeight.w600,
                           height: 1.35,
                           color: theme.colorScheme.onSurface,
@@ -308,7 +373,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                       ),
                       const SizedBox(height: 10),
                       Wrap(
-                        spacing: 14,
+                        spacing: 12,
                         runSpacing: 6,
                         children: [
                           _MetaPill(
@@ -336,7 +401,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                         ],
                       ),
                       if (album.authors.isNotEmpty) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         Wrap(
                           spacing: 6,
                           runSpacing: 6,
@@ -361,68 +426,28 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                           ],
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: () => _openReader(
-                              album,
-                              primaryEp,
-                              initialPage: resumePage,
-                            ),
-                            icon: const Icon(Icons.menu_book_rounded, size: 18),
-                            label: Text(
-                              history != null
-                                  ? '继续阅读 · ${primaryEp.displayTitle} P.${resumePage + 1}'
-                                  : '开始阅读',
-                            ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _actionBusy ? null : _toggleFavorite,
-                            icon: Icon(
-                              album.isFavorite
-                                  ? Icons.bookmark_rounded
-                                  : Icons.bookmark_border_rounded,
-                              size: 18,
-                              color: album.isFavorite
-                                  ? theme.colorScheme.primary
-                                  : null,
-                            ),
-                            label: Text(album.isFavorite ? '已收藏' : '收藏'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _actionBusy ? null : _likeAlbum,
-                            icon: Icon(
-                              album.liked
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 18,
-                              color: album.liked
-                                  ? theme.colorScheme.primary
-                                  : null,
-                            ),
-                            label: Text(album.liked ? '已赞' : '点赞'),
-                          ),
-                          if (episodes.length == 1)
-                            _ChapterCacheButton(
-                              chapterId: episodes.first.id,
-                              cacheState: cacheState,
-                              onDownload: () =>
-                                  _downloadEpisode(album, episodes.first),
-                            ),
-                        ],
-                      ),
+                      if (wide) ...[
+                        const SizedBox(height: 14),
+                        actionButtons,
+                      ],
                     ],
                   );
 
-                  return Row(
+                  return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      cover,
-                      const SizedBox(width: 16),
-                      Expanded(child: meta),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          cover,
+                          const SizedBox(width: 14),
+                          Expanded(child: meta),
+                        ],
+                      ),
+                      if (!wide) ...[
+                        const SizedBox(height: 14),
+                        actionButtons,
+                      ],
                     ],
                   );
                 },
@@ -486,99 +511,114 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 trailing: '${episodes.length} 话',
               ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: episodes.map((ep) {
-                  final isCurrent = history?.chapterId == ep.id;
-                  final cached = cacheState.chapters
-                      .any((c) => c.chapterId == ep.id && c.isComplete);
-                  final progress = cacheState.activeDownloads[ep.id];
+              LayoutBuilder(
+                builder: (context, epConstraints) {
+                  final maxLabelWidth =
+                      (epConstraints.maxWidth - 72).clamp(120.0, 520.0);
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: episodes.map((ep) {
+                      final isCurrent = history?.chapterId == ep.id;
+                      final cached = cacheState.chapters
+                          .any((c) => c.chapterId == ep.id && c.isComplete);
+                      final progress = cacheState.activeDownloads[ep.id];
 
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: isCurrent
-                          ? theme.colorScheme.primary.withValues(alpha: 0.14)
-                          : theme.colorScheme.surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isCurrent
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.outline,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        InkWell(
-                          onTap: () => _openReader(
-                            album,
-                            ep,
-                            initialPage:
-                                isCurrent ? (history?.pageIndex ?? 0) : 0,
-                          ),
-                          borderRadius: const BorderRadius.horizontal(
-                            left: Radius.circular(8),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            child: Text(
-                              ep.displayTitle,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: isCurrent
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: isCurrent
-                                    ? theme.colorScheme.primary
-                                    : theme.colorScheme.onSurface,
-                              ),
-                            ),
+                      return Container(
+                        decoration: BoxDecoration(
+                          color: isCurrent
+                              ? theme.colorScheme.primary
+                                  .withValues(alpha: 0.14)
+                              : theme.colorScheme.surface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isCurrent
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.outline,
                           ),
                         ),
-                        Container(
-                          width: 1,
-                          height: 20,
-                          color: theme.colorScheme.outline,
-                        ),
-                        if (progress != null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Text(
-                              '${progress.completed}/${progress.total}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: theme.colorScheme.primary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            InkWell(
+                              onTap: () => _openReader(
+                                album,
+                                ep,
+                                initialPage:
+                                    isCurrent ? (history?.pageIndex ?? 0) : 0,
+                              ),
+                              borderRadius: const BorderRadius.horizontal(
+                                left: Radius.circular(8),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 9,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: maxLabelWidth,
+                                  ),
+                                  child: Text(
+                                    ep.displayTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: isCurrent
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                      color: isCurrent
+                                          ? theme.colorScheme.primary
+                                          : theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          )
-                        else
-                          IconButton(
-                            onPressed: cached
-                                ? null
-                                : () => _downloadEpisode(album, ep),
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 16,
-                            tooltip: cached ? '已离线缓存' : '缓存该章节',
-                            icon: Icon(
-                              cached
-                                  ? Icons.download_done_rounded
-                                  : Icons.download_outlined,
-                              color: cached
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.onSurfaceVariant,
+                            Container(
+                              width: 1,
+                              height: 20,
+                              color: theme.colorScheme.outline,
                             ),
-                          ),
-                      ],
-                    ),
+                            if (progress != null)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  '${progress.completed}/${progress.total}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: theme.colorScheme.primary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            else
+                              IconButton(
+                                onPressed: cached
+                                    ? null
+                                    : () => _downloadEpisode(album, ep),
+                                visualDensity: VisualDensity.compact,
+                                iconSize: 16,
+                                tooltip: cached ? '已离线缓存' : '缓存该章节',
+                                icon: Icon(
+                                  cached
+                                      ? Icons.download_done_rounded
+                                      : Icons.download_outlined,
+                                  color: cached
+                                      ? theme.colorScheme.primary
+                                      : theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
                   );
-                }).toList(),
+                },
               ),
               if (album.relatedList.isNotEmpty) ...[
                 const SizedBox(height: 28),
@@ -614,11 +654,15 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Row(
                     children: [
-                      Text(
-                        '回复 ${_replyTarget!.displayAuthor}',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: theme.colorScheme.primary,
+                      Flexible(
+                        child: Text(
+                          '回复 ${_replyTarget!.displayAuthor}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: theme.colorScheme.primary,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -826,25 +870,37 @@ class _CommentTile extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                item.displayAuthor.isNotEmpty ? item.displayAuthor : '匿名读者',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.displayAuthor.isNotEmpty
+                            ? item.displayAuthor
+                            : '匿名读者',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (item.addTime.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        item.addTime,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              if (item.addTime.isNotEmpty)
-                Text(
-                  item.addTime,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              const Spacer(),
               TextButton(
                 onPressed: onReply,
                 style: TextButton.styleFrom(

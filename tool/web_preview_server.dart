@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -41,21 +42,29 @@ Future<void> main(List<String> args) async {
   );
 
   await for (final request in server) {
-    try {
-      if (request.uri.path == '/__jm_proxy__') {
-        await _handleProxy(request, upstreamClient);
-      } else {
-        await _handleStatic(request, rootDir);
-      }
-    } catch (e) {
-      try {
-        request.response
-          ..statusCode = HttpStatus.badGateway
-          ..headers.contentType = ContentType.text
-          ..write('Preview server error: $e');
-        await request.response.close();
-      } catch (_) {}
+    unawaited(_dispatchRequest(request, upstreamClient, rootDir));
+  }
+}
+
+Future<void> _dispatchRequest(
+  HttpRequest request,
+  HttpClient upstreamClient,
+  Directory rootDir,
+) async {
+  try {
+    if (request.uri.path == '/__jm_proxy__') {
+      await _handleProxy(request, upstreamClient);
+    } else {
+      await _handleStatic(request, rootDir);
     }
+  } catch (e) {
+    try {
+      request.response
+        ..statusCode = HttpStatus.badGateway
+        ..headers.contentType = ContentType.text
+        ..write('Preview server error: $e');
+      await request.response.close();
+    } catch (_) {}
   }
 }
 

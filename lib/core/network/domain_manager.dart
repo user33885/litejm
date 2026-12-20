@@ -165,33 +165,45 @@ class DomainManager {
     }
   }
 
-  void addCustomApiDomain(String rawDomain) {
+  bool addCustomApiDomain(String rawDomain) {
     final clean = JmConfig.normalizeDomain(rawDomain);
-    if (clean.isNotEmpty && !_customApiDomains.contains(clean)) {
+    if (!JmConfig.isValidDomainHost(clean)) return false;
+    if (!_customApiDomains.contains(clean)) {
       _customApiDomains.insert(0, clean);
     }
+    return true;
   }
 
   void removeCustomApiDomain(String rawDomain) {
     final clean = JmConfig.normalizeDomain(rawDomain);
     _customApiDomains.remove(clean);
+    _demotedApiDomains.remove(clean);
     if (_activeApiDomain == clean) {
-      _activeApiDomain = allApiDomains.first;
+      final remaining = allApiDomains.where((d) => d != clean).toList();
+      _activeApiDomain = remaining.isNotEmpty
+          ? remaining.first
+          : JmConfig.defaultApiDomains.first;
     }
   }
 
-  void addCustomImageDomain(String rawDomain) {
+  bool addCustomImageDomain(String rawDomain) {
     final clean = JmConfig.normalizeDomain(rawDomain);
-    if (clean.isNotEmpty && !_customImageDomains.contains(clean)) {
+    if (!JmConfig.isValidDomainHost(clean)) return false;
+    if (!_customImageDomains.contains(clean)) {
       _customImageDomains.insert(0, clean);
     }
+    return true;
   }
 
   void removeCustomImageDomain(String rawDomain) {
     final clean = JmConfig.normalizeDomain(rawDomain);
     _customImageDomains.remove(clean);
+    _demotedImageDomains.remove(clean);
     if (_activeImageDomain == clean) {
-      _activeImageDomain = allImageDomains.first;
+      final remaining = allImageDomains.where((d) => d != clean).toList();
+      _activeImageDomain = remaining.isNotEmpty
+          ? remaining.first
+          : JmConfig.defaultImageDomains.first;
     }
   }
 
@@ -244,7 +256,7 @@ class DomainManager {
     if (autoSelectFastest) {
       final fastest = results.where((r) => r.ok).firstOrNull;
       if (fastest != null) {
-        _activeApiDomain = fastest.domain;
+        setActiveApiDomain(fastest.domain);
         if (fastest.appVersion != null) {
           setAppVersion(fastest.appVersion!);
         }
@@ -331,7 +343,7 @@ class DomainManager {
     if (autoSelectFastest) {
       final fastest = results.where((r) => r.ok).firstOrNull;
       if (fastest != null) {
-        _activeImageDomain = fastest.domain;
+        setActiveImageDomain(fastest.domain);
       }
     }
     return results;

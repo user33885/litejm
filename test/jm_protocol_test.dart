@@ -3,7 +3,10 @@ import 'package:litejm/core/crypto/jm_crypto.dart';
 import 'package:litejm/core/crypto/jm_scramble.dart';
 import 'package:litejm/core/models/comic_models.dart';
 import 'package:litejm/core/models/json_parsers.dart';
+import 'package:litejm/core/models/user_models.dart';
+import 'package:litejm/core/network/domain_manager.dart';
 import 'package:litejm/core/network/jm_config.dart';
+import 'package:litejm/core/network/jm_http_client.dart';
 
 void main() {
   group('JmCrypto', () {
@@ -166,6 +169,81 @@ void main() {
       expect(album.effectiveEpisodes.length, 1);
       expect(album.relatedList.first.id, '111');
       expect(JsonParsers.stripHtml('<b>Hello</b> &nbsp; World'), 'Hello   World');
+    });
+
+    test('WeekMeta filters out empty-title types', () {
+      final meta = WeekMeta.fromJson({
+        'categories': [
+          {'id': '270', 'time': '12.18', 'title': '2026第270期'},
+        ],
+        'type': [
+          {'id': 'manga', 'title': '日漫'},
+          {'id': 'other', 'title': '其他'},
+          {'id': 'empty', 'title': ''},
+        ],
+      });
+      expect(meta.types.map((e) => e.title).toList(), ['日漫', '其他']);
+    });
+
+    test('AppSettingsData defaults privacyBlur to true during development', () {
+      const defaults = AppSettingsData();
+      expect(defaults.privacyBlur, isTrue);
+      expect(AppSettingsData.fromJson(const {}).privacyBlur, isTrue);
+      expect(AppSettingsData.fromJson({'privacyBlur': false}).privacyBlur, isFalse);
+    });
+
+    test('JmHttpClient preserves active AVS cookie against empty guest overwrite', () {
+      final http = JmHttpClient();
+      http.setCookies({'AVS': 'logged_in_session_123'});
+      http.ingestSetCookieHeaders([
+        'ipcountry=TW; path=/',
+        'AVS=; path=/',
+        'AVS=deleted; path=/',
+      ]);
+      expect(http.cookies['AVS'], 'logged_in_session_123');
+      expect(http.cookies['ipcountry'], 'TW');
+    });
+
+    test('DomainManager demotes failing CDN and API domains to tail', () {
+      final dm = DomainManager(httpClient: JmHttpClient());
+      final initialFirstImg = dm.allImageDomains.first;
+      dm.demoteImageDomain(initialFirstImg);
+      expect(dm.allImageDomains.first, isNot(initialFirstImg));
+      expect(dm.allImageDomains.last, initialFirstImg);
+
+      final initialFirstApi = dm.allApiDomains.first;
+      dm.demoteApiDomain(initialFirstApi);
+      expect(dm.allApiDomains.first, isNot(initialFirstApi));
+      expect(dm.allApiDomains.last, initialFirstApi);
+    });
+
+    test('DomainManager validates custom hosts and switches away when active custom domain is removed', () {
+      final dm = DomainManager(httpClient: JmHttpClient());
+      expect(dm.addCustomApiDomain('not a valid host!'), isFalse);
+      expect(dm.addCustomApiDomain('https://custom.api.example.com/'), isTrue);
+      dm.setActiveApiDomain('custom.api.example.com');
+      expect(dm.activeApiDomain, 'custom.api.example.com');
+
+      dm.removeCustomApiDomain('custom.api.example.com');
+      expect(dm.activeApiDomain, isNot('custom.api.example.com'));
+      expect(dm.allApiDomains, isNot(contains('custom.api.example.com')));
+
+      expect(dm.addCustomImageDomain('bad host'), isFalse);
+      expect(dm.addCustomImageDomain('cdn.custom.example.com'), isTrue);
+      dm.setActiveImageDomain('cdn.custom.example.com');
+      dm.removeCustomImageDomain('cdn.custom.example.com');
+      expect(dm.activeImageDomain, isNot('cdn.custom.example.com'));
+      expect(dm.allImageDomains, isNot(contains('cdn.custom.example.com')));
+    });
+
+    test('AlbumEpisode.dedupeById removes duplicate chapter IDs while preserving order', () {
+      final list = AlbumEpisode.dedupeById(const [
+        AlbumEpisode(id: '100', sort: '1', name: '第1话'),
+        AlbumEpisode(id: '100', sort: '1', name: '第1话'),
+        AlbumEpisode(id: '101', sort: '2', name: '第2话'),
+        AlbumEpisode(id: '', sort: '3', name: '无效'),
+      ]);
+      expect(list.map((e) => e.id).toList(), ['100', '101']);
     });
   });
 }

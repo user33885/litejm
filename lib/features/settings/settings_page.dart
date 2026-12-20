@@ -144,10 +144,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     controller.dispose();
     if (value == null || value.isEmpty) return;
 
-    if (isApi) {
-      await ref.read(settingsProvider.notifier).addCustomApiDomain(value);
-    } else {
-      await ref.read(settingsProvider.notifier).addCustomImageDomain(value);
+    final added = isApi
+        ? await ref.read(settingsProvider.notifier).addCustomApiDomain(value)
+        : await ref.read(settingsProvider.notifier).addCustomImageDomain(value);
+    if (!mounted) return;
+    if (!added) {
+      _snack('域名格式无效，请输入有效主机名（例如 www.example.com）');
+      return;
     }
     setState(() {});
   }
@@ -173,77 +176,141 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               Card(
                 child: Column(
                   children: [
-                    ListTile(
-                      title: const Text('界面主题'),
-                      subtitle: const Text('极简墨黑 / 暖白纸张'),
-                      trailing: SegmentedButton<AppThemePreference>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: AppThemePreference.dark,
-                            label: Text('深色'),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            '界面主题',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                          ButtonSegment(
-                            value: AppThemePreference.light,
-                            label: Text('浅色'),
+                          const SizedBox(height: 2),
+                          Text(
+                            '极简墨黑 / 暖白纸张',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
-                          ButtonSegment(
-                            value: AppThemePreference.system,
-                            label: Text('自动'),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<AppThemePreference>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment(
+                                  value: AppThemePreference.dark,
+                                  label: Text('深色'),
+                                ),
+                                ButtonSegment(
+                                  value: AppThemePreference.light,
+                                  label: Text('浅色'),
+                                ),
+                                ButtonSegment(
+                                  value: AppThemePreference.system,
+                                  label: Text('自动'),
+                                ),
+                              ],
+                              selected: {settings.themePreference},
+                              onSelectionChanged: (set) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setTheme(set.first),
+                            ),
                           ),
                         ],
-                        selected: {settings.themePreference},
-                        onSelectionChanged: (set) => ref
-                            .read(settingsProvider.notifier)
-                            .setTheme(set.first),
                       ),
                     ),
                     const Divider(indent: 16, endIndent: 16),
                     SwitchListTile(
                       title: const Text('封面隐私模糊'),
-                      subtitle: const Text('在列表页对封面应用高斯模糊，适合公共环境浏览'),
+                      subtitle: const Text('在列表与详情页对封面应用高斯模糊，适合开发与公共环境浏览'),
                       value: settings.privacyBlur,
                       onChanged: (_) => ref
                           .read(settingsProvider.notifier)
                           .togglePrivacyBlur(),
                     ),
                     const Divider(indent: 16, endIndent: 16),
-                    ListTile(
-                      title: const Text('默认阅读模式'),
-                      trailing: SegmentedButton<ReaderMode>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                            value: ReaderMode.webtoon,
-                            label: Text('条漫'),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            '默认阅读模式',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                          ButtonSegment(
-                            value: ReaderMode.singlePage,
-                            label: Text('单页'),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<ReaderMode>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment(
+                                  value: ReaderMode.webtoon,
+                                  label: Text('条漫滚动'),
+                                ),
+                                ButtonSegment(
+                                  value: ReaderMode.singlePage,
+                                  label: Text('单页翻页'),
+                                ),
+                              ],
+                              selected: {settings.readerMode},
+                              onSelectionChanged: (set) => ref
+                                  .read(settingsProvider.notifier)
+                                  .setReaderMode(set.first),
+                            ),
                           ),
                         ],
-                        selected: {settings.readerMode},
-                        onSelectionChanged: (set) => ref
-                            .read(settingsProvider.notifier)
-                            .setReaderMode(set.first),
                       ),
                     ),
                     const Divider(indent: 16, endIndent: 16),
-                    ListTile(
-                      title: const Text('阅读器后台预加载页数'),
-                      subtitle: Text('当前提前预加载 ${settings.preloadCount} 页'),
-                      trailing: SizedBox(
-                        width: 140,
-                        child: Slider(
-                          value: settings.preloadCount.toDouble(),
-                          min: 1,
-                          max: 8,
-                          divisions: 7,
-                          label: '${settings.preloadCount}',
-                          onChanged: (v) => ref
-                              .read(settingsProvider.notifier)
-                              .setPreloadCount(v.round()),
-                        ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  '阅读器后台预加载页数',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${settings.preloadCount} 页',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.primary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          Slider(
+                            value: settings.preloadCount.toDouble(),
+                            min: 1,
+                            max: 8,
+                            divisions: 7,
+                            label: '${settings.preloadCount}',
+                            onChanged: (v) => ref
+                                .read(settingsProvider.notifier)
+                                .setPreloadCount(v.round()),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -316,6 +383,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           title: Text(
                             domain,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 13.5),
                           ),
                           trailing: Row(
@@ -404,6 +473,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                           title: Text(
                             domain,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 13.5),
                           ),
                           trailing: Row(

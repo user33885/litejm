@@ -67,9 +67,14 @@ class JmHttpClient {
       if (eqIdx > 0) {
         final k = pair.substring(0, eqIdx).trim();
         final v = pair.substring(eqIdx + 1).trim();
-        if (k.isNotEmpty) {
-          _cookieJar[k] = v;
+        if (k.isEmpty) continue;
+        // Guard against guest /setting responses clearing an active AVS login cookie.
+        if (k == 'AVS' &&
+            (v.isEmpty || v == 'deleted') &&
+            (_cookieJar['AVS']?.isNotEmpty ?? false)) {
+          continue;
         }
+        _cookieJar[k] = v;
       }
     }
   }

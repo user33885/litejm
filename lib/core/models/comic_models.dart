@@ -78,6 +78,17 @@ class AlbumEpisode {
     return '章节 $id';
   }
 
+  static List<AlbumEpisode> dedupeById(Iterable<AlbumEpisode> raw) {
+    final seen = <String>{};
+    final out = <AlbumEpisode>[];
+    for (final ep in raw) {
+      if (ep.id.isNotEmpty && seen.add(ep.id)) {
+        out.add(ep);
+      }
+    }
+    return out;
+  }
+
   factory AlbumEpisode.fromJson(Map<String, dynamic> json) {
     return AlbumEpisode(
       id: JsonParsers.asString(json['id']),
@@ -174,10 +185,9 @@ class AlbumDetail {
 
   factory AlbumDetail.fromJson(Map<String, dynamic> json) {
     final seriesRaw = JsonParsers.asList(json['series']);
-    final episodes = seriesRaw
-        .map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e)))
-        .where((e) => e.id.isNotEmpty)
-        .toList();
+    final episodes = AlbumEpisode.dedupeById(
+      seriesRaw.map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e))),
+    );
 
     final relatedRaw = JsonParsers.asList(json['related_list']);
     final related = relatedRaw
@@ -230,10 +240,9 @@ class ChapterRead {
 
   factory ChapterRead.fromComicReadJson(Map<String, dynamic> json) {
     final seriesRaw = JsonParsers.asList(json['series']);
-    final episodes = seriesRaw
-        .map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e)))
-        .where((e) => e.id.isNotEmpty)
-        .toList();
+    final episodes = AlbumEpisode.dedupeById(
+      seriesRaw.map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e))),
+    );
 
     return ChapterRead(
       id: JsonParsers.asString(json['id']),

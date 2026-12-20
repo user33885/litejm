@@ -44,28 +44,73 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
 
   late final PageController _pageController;
   final ScrollController _scrollController = ScrollController();
+  final TransformationController _webtoonTransform = TransformationController();
   final FocusNode _focusNode = FocusNode();
   final Set<String> _prefetchingKeys = {};
+  late final ReadingHistoryNotifier _historyNotifier;
+  bool _isWebtoonZoomed = false;
+  bool _isSinglePageZoomed = false;
   Timer? _saveDebounce;
 
   @override
   void initState() {
     super.initState();
+    _historyNotifier = ref.read(readingHistoryProvider.notifier);
     _currentPage = widget.initialPage.clamp(0, 99999);
     _pageController = PageController(initialPage: _currentPage);
     _scrollController.addListener(_onWebtoonScroll);
+    _webtoonTransform.addListener(_onWebtoonTransformChanged);
     _loadChapter();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReaderPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chapterId != widget.chapterId) {
+      _saveDebounce?.cancel();
+      _persistHistoryNow();
+      _webtoonTransform.value = Matrix4.identity();
+      _isWebtoonZoomed = false;
+      _isSinglePageZoomed = false;
+      _currentPage = widget.initialPage.clamp(0, 99999);
+      _loadChapter();
+    }
   }
 
   @override
   void dispose() {
     _saveDebounce?.cancel();
-    _persistHistoryNow();
+    final item = _buildHistorySnapshot();
+    if (item != null) {
+      Future.microtask(() {
+        if (_historyNotifier.mounted) {
+          _historyNotifier.record(item);
+        }
+      });
+    }
     _scrollController.removeListener(_onWebtoonScroll);
+    _webtoonTransform.removeListener(_onWebtoonTransformChanged);
     _scrollController.dispose();
+    _webtoonTransform.dispose();
     _pageController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _onWebtoonTransformChanged() {
+    final scale = _webtoonTransform.value.getMaxScaleOnAxis();
+    final zoomed = scale > 1.02;
+    if (zoomed != _isWebtoonZoomed && mounted) {
+      setState(() => _isWebtoonZoomed = zoomed);
+    }
+  }
+
+  void _toggleWebtoonDoubleTapZoom() {
+    if (_isWebtoonZoomed) {
+      _webtoonTransform.value = Matrix4.identity();
+    } else {
+      _webtoonTransform.value = Matrix4.diagonal3Values(2.0, 2.0, 1.0);
+    }
   }
 
   Future<void> _loadChapter() async {
@@ -97,6 +142,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         _loading = false;
       });
       _scheduleSaveHistory();
+      _syncSinglePagePosition();
       return;
     }
 
@@ -115,11 +161,23 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       });
       _prefetchAhead(_currentPage);
       _scheduleSaveHistory();
+      _syncSinglePagePosition();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.toString();
         _loading = false;
+      });
+    }
+  }
+
+  void _syncSinglePagePosition() {
+    if (_currentPage > 0 &&
+        ref.read(settingsProvider).readerMode == ReaderMode.singlePage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.jumpToPage(_currentPage);
+        }
       });
     }
   }
@@ -175,26 +233,31 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     _saveDebounce = Timer(const Duration(milliseconds: 500), _persistHistoryNow);
   }
 
-  void _persistHistoryNow() {
+  ReadingHistoryItem? _buildHistorySnapshot() {
     final chapter = _chapter;
-    if (chapter == null || chapter.images.isEmpty) return;
+    if (chapter == null || chapter.images.isEmpty) return null;
     final albumId = widget.albumId.isNotEmpty ? widget.albumId : chapter.id;
     final title = widget.albumTitle.isNotEmpty ? widget.albumTitle : chapter.name;
     final chapterName =
         widget.chapterName.isNotEmpty ? widget.chapterName : chapter.name;
 
-    ref.read(readingHistoryProvider.notifier).record(
-          ReadingHistoryItem(
-            albumId: albumId,
-            title: title,
-            author: widget.author,
-            chapterId: chapter.id,
-            chapterName: chapterName,
-            pageIndex: _currentPage,
-            totalPages: chapter.images.length,
-            updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-          ),
-        );
+    return ReadingHistoryItem(
+      albumId: albumId,
+      title: title,
+      author: widget.author,
+      chapterId: chapter.id,
+      chapterName: chapterName,
+      pageIndex: _currentPage,
+      totalPages: chapter.images.length,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  void _persistHistoryNow() {
+    final item = _buildHistorySnapshot();
+    if (item != null) {
+      _historyNotifier.record(item);
+    }
   }
 
   void _jumpToPage(int target) {
@@ -308,8 +371,24 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                         children: [
                           GestureDetector(
                             behavior: HitTestBehavior.translucent,
-                            onTap: () =>
-                                setState(() => _showOverlay = !_showOverlay),
+                            onDoubleTap: mode == ReaderMode.webtoon
+                                ? _toggleWebtoonDoubleTapZoom
+                                : null,
+                            onTapUp: (details) {
+                              if (mode == ReaderMode.singlePage) {
+                                final w = MediaQuery.sizeOf(context).width;
+                                final dx = details.localPosition.dx;
+                                if (dx < w * 0.28) {
+                                  _jumpToPage(_currentPage - 1);
+                                  return;
+                                }
+                                if (dx > w * 0.72) {
+                                  _jumpToPage(_currentPage + 1);
+                                  return;
+                                }
+                              }
+                              setState(() => _showOverlay = !_showOverlay);
+                            },
                             child: mode == ReaderMode.webtoon
                                 ? _buildWebtoonReader(chapter)
                                 : _buildSinglePageReader(chapter),
@@ -370,14 +449,18 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
 
   Widget _buildWebtoonReader(ChapterRead chapter) {
     return InteractiveViewer(
+      transformationController: _webtoonTransform,
       minScale: 1.0,
       maxScale: 3.0,
-      panEnabled: false,
+      panEnabled: _isWebtoonZoomed,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
           child: ListView.builder(
             controller: _scrollController,
+            physics: _isWebtoonZoomed
+                ? const NeverScrollableScrollPhysics()
+                : const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: 4),
             scrollCacheExtent: const ScrollCacheExtent.pixels(1800),
             itemCount: chapter.images.length,
@@ -400,16 +483,26 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   Widget _buildSinglePageReader(ChapterRead chapter) {
     return PageView.builder(
       controller: _pageController,
+      physics: _isSinglePageZoomed
+          ? const NeverScrollableScrollPhysics()
+          : const PageScrollPhysics(),
       itemCount: chapter.images.length,
       onPageChanged: (index) {
-        setState(() => _currentPage = index);
+        setState(() {
+          _currentPage = index;
+          _isSinglePageZoomed = false;
+        });
         _prefetchAhead(index);
         _scheduleSaveHistory();
       },
       itemBuilder: (context, index) {
-        return InteractiveViewer(
-          minScale: 1.0,
-          maxScale: 3.5,
+        return _ZoomableSinglePage(
+          key: ValueKey('sp_zoom_${chapter.id}_${chapter.images[index]}'),
+          onZoomChanged: (zoomed) {
+            if (_isSinglePageZoomed != zoomed && mounted) {
+              setState(() => _isSinglePageZoomed = zoomed);
+            }
+          },
           child: DescrambledPageView(
             key: ValueKey('sp_${chapter.id}_${chapter.images[index]}'),
             photoId: chapter.id,
@@ -463,6 +556,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                       _isFromOfflineCache
                           ? '离线缓存 · 实时拼图渲染'
                           : '在线阅读 · JM${chapter.id}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white60,
                         fontSize: 11,
@@ -557,26 +652,53 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  TextButton.icon(
-                    onPressed:
-                        prevEp == null ? null : () => _switchChapter(prevEp),
-                    icon: const Icon(Icons.chevron_left_rounded, size: 18),
-                    label: const Text('上一话', style: TextStyle(fontSize: 12.5)),
-                  ),
-                  if (episodes.isNotEmpty)
-                    TextButton.icon(
-                      onPressed: () => _showChaptersSheet(context, episodes),
-                      icon: const Icon(Icons.list_rounded, size: 18),
-                      label: Text(
-                        '目录 (${episodes.length})',
-                        style: const TextStyle(fontSize: 12.5),
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed:
+                          prevEp == null ? null : () => _switchChapter(prevEp),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                      label: const Text(
+                        '上一话',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5),
                       ),
                     ),
-                  TextButton.icon(
-                    onPressed:
-                        nextEp == null ? null : () => _switchChapter(nextEp),
-                    icon: const Icon(Icons.chevron_right_rounded, size: 18),
-                    label: const Text('下一话', style: TextStyle(fontSize: 12.5)),
+                  ),
+                  if (episodes.isNotEmpty)
+                    Flexible(
+                      child: TextButton.icon(
+                        onPressed: () => _showChaptersSheet(context, episodes),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        icon: const Icon(Icons.list_rounded, size: 18),
+                        label: Text(
+                          '目录 (${episodes.length})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ),
+                  Flexible(
+                    child: TextButton.icon(
+                      onPressed:
+                          nextEp == null ? null : () => _switchChapter(nextEp),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                      label: const Text(
+                        '下一话',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -614,6 +736,68 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _ZoomableSinglePage extends StatefulWidget {
+  const _ZoomableSinglePage({
+    super.key,
+    required this.child,
+    required this.onZoomChanged,
+  });
+
+  final Widget child;
+  final ValueChanged<bool> onZoomChanged;
+
+  @override
+  State<_ZoomableSinglePage> createState() => _ZoomableSinglePageState();
+}
+
+class _ZoomableSinglePageState extends State<_ZoomableSinglePage> {
+  final TransformationController _controller = TransformationController();
+  bool _zoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onChanged() {
+    final nextZoomed = _controller.value.getMaxScaleOnAxis() > 1.02;
+    if (nextZoomed != _zoomed) {
+      setState(() => _zoomed = nextZoomed);
+      widget.onZoomChanged(nextZoomed);
+    }
+  }
+
+  void _toggleDoubleTapZoom() {
+    if (_zoomed) {
+      _controller.value = Matrix4.identity();
+    } else {
+      _controller.value = Matrix4.diagonal3Values(2.2, 2.2, 1.0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onDoubleTap: _toggleDoubleTapZoom,
+      child: InteractiveViewer(
+        transformationController: _controller,
+        minScale: 1.0,
+        maxScale: 3.5,
+        panEnabled: _zoomed,
+        child: widget.child,
+      ),
     );
   }
 }
