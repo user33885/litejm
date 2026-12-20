@@ -1,0 +1,107 @@
+name: Build Release Artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  analyze_and_test:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build_android:
+    name: Build Android APK
+    needs: analyze_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Prepare Android release artifact
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/LiteJM-v1.0.0-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiteJM-android
+          path: dist/LiteJM-v1.0.0-android.apk
+
+  build_windows:
+    name: Build Windows x64 Package
+    needs: analyze_and_test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: 'stable'
+          cache: true
+      - name: Generate Windows runner & apply app branding
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows .
+          git checkout -- .
+          Copy-Item -Force assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
+          (Get-Content windows/runner/main.cpp -Raw) -replace 'L"litejm"', 'L"LiteJM"' | Set-Content windows/runner/main.cpp -NoNewline
+          (Get-Content windows/runner/Runner.rc -Raw) -replace '"litejm"', '"LiteJM"' | Set-Content windows/runner/Runner.rc -NoNewline
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Package portable ZIP and Inno Setup installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/LiteJM-v1.0.0-windows-x64-portable.zip -Force
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc -and (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          }
+          if ($iscc) {
+            & $iscc packaging/windows/litejm.iss
+          } else {
+            Write-Warning "Inno Setup (ISCC) not found; portable ZIP only."
+          }
+          Get-ChildItem dist | Format-Table Name, Length -AutoSize
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiteJM-windows-x64
+          path: dist/LiteJM-v1.0.0-windows-x64-*
+
+  publish_release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build_android, build_windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/*
+          generate_release_notes: true

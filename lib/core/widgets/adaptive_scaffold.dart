@@ -100,21 +100,26 @@ class AdaptiveShellScaffold extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              Container(
-                                width: compactHeight ? 28 : 34,
-                                height: compactHeight ? 28 : 34,
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  'JM',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: compactHeight ? 11.5 : 13,
-                                    letterSpacing: 0.4,
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.asset(
+                                  'assets/icon/app_icon.png',
+                                  width: compactHeight ? 30 : 36,
+                                  height: compactHeight ? 30 : 36,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    width: compactHeight ? 30 : 36,
+                                    height: compactHeight ? 30 : 36,
+                                    color: theme.colorScheme.primary,
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      'JM',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: compactHeight ? 11.5 : 13,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
