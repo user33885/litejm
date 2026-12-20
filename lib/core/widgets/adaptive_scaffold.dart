@@ -144,7 +144,7 @@ class AdaptiveShellScaffold extends StatelessWidget {
                               child: IconButton(
                                 onPressed: () => context.push('/settings'),
                                 icon: const Icon(Icons.tune_rounded, size: 21),
-                                tooltip: '设置与线路',
+                                tooltip: '设置',
                               ),
                             ),
                           ),

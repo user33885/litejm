@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 
-/// Loads JM cover images through the serverless failover pipeline + local cache,
-/// respecting optional Privacy Blur mode.
 class JmCoverImage extends ConsumerStatefulWidget {
   const JmCoverImage({
     super.key,

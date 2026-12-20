@@ -163,7 +163,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             onChanged: (_) => setState(() {}),
             onSubmitted: _submitSearch,
             decoration: InputDecoration(
-              hintText: '关键词、作者、标签或 JM 编号',
+              hintText: '搜索漫画、作者或 JM 编号',
               prefixIcon: const Icon(Icons.search_rounded, size: 19),
               suffixIcon: _controller.text.isNotEmpty
                   ? IconButton(
@@ -211,7 +211,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '检测到漫画编号 JM$parsedDirectId',
+                      'JM$parsedDirectId',
                       style: TextStyle(
                         fontSize: 13,
                         color: theme.colorScheme.onSurface,
@@ -227,7 +227,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         vertical: 6,
                       ),
                     ),
-                    child: const Text('直接打开', style: TextStyle(fontSize: 12.5)),
+                    child: const Text('打开', style: TextStyle(fontSize: 12.5)),
                   ),
                 ],
               ),
@@ -304,8 +304,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         : _results.isEmpty
                             ? const EmptyStateView(
                                 icon: Icons.search_off_rounded,
-                                title: '没有找到匹配结果',
-                                subtitle: '可以换个关键词，或直接输入数字编号跳转',
+                                title: '无匹配结果',
                               )
                             : LayoutBuilder(
                                 builder: (context, constraints) {
@@ -382,34 +381,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: theme.colorScheme.outline),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.info_outline_rounded,
-                size: 18,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '支持搜索作品名、作者名、标签，或直接输入 JM 编号（如 JM287234）跳转详情',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
         Row(
           children: [
             Text(
@@ -450,7 +421,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           )
         else
           Text(
-            _hotTagsFailed ? '热搜词加载失败，可直接输入关键词搜索或点击重试' : '暂无热搜标签',
+            _hotTagsFailed ? '加载失败' : '暂无热搜',
             style: TextStyle(
               fontSize: 13,
               color: theme.colorScheme.onSurfaceVariant,

@@ -89,7 +89,6 @@ class JmConfig {
         .hasMatch(domain);
   }
 
-  /// Parses entries from JM's `newsvr-2025.txt` (`Server` strings or `jm3_Server` `[host, label]` pairs).
   static List<String> parseDiscoveredServerList(Map<String, dynamic> decoded) {
     final collected = <String>[];
     void addCandidate(Object? raw) {
@@ -116,7 +115,6 @@ class JmConfig {
     return collected;
   }
 
-  /// Parses `JM123456`, `jm123456`, `123456`, or album/photo URLs into numeric ID.
   static String? tryParseJmId(String input) {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return null;

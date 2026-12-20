@@ -363,7 +363,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                 : chapter.images.isEmpty
                     ? EmptyStateView(
                         icon: Icons.image_not_supported_outlined,
-                        title: '该章节暂无图片',
+                        title: '暂无图片',
                         actionLabel: '返回',
                         onAction: () => context.pop(),
                       )
@@ -553,14 +553,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                       ),
                     ),
                     Text(
-                      _isFromOfflineCache
-                          ? '离线缓存 · 实时拼图渲染'
-                          : '在线阅读 · JM${chapter.id}',
+                      '${_currentPage + 1} / ${chapter.images.length}${_isFromOfflineCache ? " · 离线" : ""}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white60,
                         fontSize: 11,
+                        fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -588,7 +587,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                   color: Colors.white,
                 ),
                 label: Text(
-                  mode == ReaderMode.webtoon ? '条漫模式' : '单页翻页',
+                  mode == ReaderMode.webtoon ? '条漫' : '单页',
                   style: const TextStyle(color: Colors.white, fontSize: 12.5),
                 ),
               ),

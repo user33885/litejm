@@ -75,7 +75,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    '搜索作品、作者、标签或 JM 编号',
+                                    '搜索漫画、作者或 JM 编号',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -111,7 +111,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
               size: 20,
               color: settings.privacyBlur ? theme.colorScheme.primary : null,
             ),
-            tooltip: settings.privacyBlur ? '关闭封面模糊' : '开启封面隐私模糊',
+            tooltip: '封面模糊',
           ),
           IconButton(
             onPressed: () => ref.read(settingsProvider.notifier).setTheme(
@@ -121,12 +121,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
               isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
               size: 20,
             ),
-            tooltip: isDark ? '切换浅色纸张主题' : '切换深色墨黑主题',
+            tooltip: '切换主题',
           ),
           IconButton(
             onPressed: () => context.push('/settings'),
             icon: const Icon(Icons.tune_rounded, size: 20),
-            tooltip: '线路测速与设置',
+            tooltip: '设置',
           ),
           const SizedBox(width: 4),
         ],
@@ -227,8 +227,8 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
     if (sections.isEmpty) {
       return EmptyStateView(
         icon: Icons.inbox_outlined,
-        title: '暂无推荐内容',
-        actionLabel: '重新加载',
+        title: '暂无内容',
+        actionLabel: '重试',
         onAction: _load,
       );
     }
@@ -616,7 +616,7 @@ class _WeeklyTabState extends ConsumerState<_WeeklyTab>
     if (meta == null || meta.categories.isEmpty) {
       return EmptyStateView(
         icon: Icons.calendar_today_outlined,
-        title: '暂无每周必看期刊',
+        title: '暂无数据',
         actionLabel: '刷新',
         onAction: _init,
       );
@@ -778,7 +778,7 @@ class _RandomTabState extends ConsumerState<_RandomTab>
             children: [
               Expanded(
                 child: Text(
-                  '随机为你抽取 ${_items.length} 部作品',
+                  '共 ${_items.length} 部',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -830,7 +830,7 @@ class _PagedComicGrid extends StatelessWidget {
     if (items.isEmpty) {
       return EmptyStateView(
         icon: Icons.auto_stories_outlined,
-        title: '暂无漫画数据',
+        title: '暂无内容',
         actionLabel: '刷新',
         onAction: onRefresh,
       );

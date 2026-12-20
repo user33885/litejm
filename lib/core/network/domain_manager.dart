@@ -207,7 +207,6 @@ class DomainManager {
     }
   }
 
-  /// Fetches live API domains from JM's serverless object-storage discovery files.
   Future<List<String>> discoverApiDomains() async {
     for (final url in JmConfig.domainServerUrls) {
       try {
@@ -240,7 +239,6 @@ class DomainManager {
     return const [];
   }
 
-  /// Concurrently benchmarks all known API domains via `/setting?t=<ts>`.
   Future<List<DomainProbeResult>> probeApiDomains({
     bool autoSelectFastest = true,
   }) async {
@@ -326,7 +324,6 @@ class DomainManager {
     }
   }
 
-  /// Concurrently benchmarks all known image CDN domains using a lightweight album cover probe.
   Future<List<DomainProbeResult>> probeImageDomains({
     String sampleAlbumId = '287234',
     bool autoSelectFastest = true,

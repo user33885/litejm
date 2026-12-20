@@ -2,14 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-/// Local development preview server for Flutter Web (`build/web`).
-///
-/// Serves the compiled Flutter Web bundle AND provides a same-origin
-/// `/__jm_proxy__?url=<https-url>` bridge solely to bypass browser CORS
-/// restrictions and allow forwarding `Cookie` / `Referer` / `User-Agent`
-/// headers during local browser testing.
-///
-/// Native builds (Android / iOS / HarmonyOS) connect directly without this tool.
 Future<void> main(List<String> args) async {
   var port = 8788;
   var webRoot = 'build/web';
@@ -191,7 +183,6 @@ Future<void> _handleStatic(HttpRequest request, Directory rootDir) async {
   if (reqPath.isEmpty || reqPath == '/') {
     reqPath = '/index.html';
   }
-  // Prevent directory traversal.
   final normalized = Uri(path: reqPath).normalizePath().path;
   final rel = normalized.startsWith('/') ? normalized.substring(1) : normalized;
   var file = File('${rootDir.path}${Platform.pathSeparator}$rel');
@@ -203,7 +194,6 @@ Future<void> _handleStatic(HttpRequest request, Directory rootDir) async {
   }
 
   if (!await file.exists()) {
-    // SPA fallback for go_router paths.
     file = File('${rootDir.path}${Platform.pathSeparator}index.html');
   }
 

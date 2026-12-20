@@ -115,7 +115,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     if (album == null || _actionBusy) return;
     final user = ref.read(authProvider);
     if (user == null) {
-      _showSnack('请先在“我的”页面登录 JM 账号后再同步收藏');
+      _showSnack('请先登录');
       return;
     }
 
@@ -140,7 +140,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     if (album == null || _actionBusy) return;
     final user = ref.read(authProvider);
     if (user == null) {
-      _showSnack('请先登录 JM 账号后再点赞');
+      _showSnack('请先登录');
       return;
     }
 
@@ -165,7 +165,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final text = _commentController.text.trim();
     if (album == null || text.isEmpty) return;
     if (ref.read(authProvider) == null) {
-      _showSnack('请先登录 JM 账号后再发表评论');
+      _showSnack('请先登录');
       return;
     }
     try {
@@ -237,10 +237,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             IconButton(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: 'JM${_album!.id}'));
-                _showSnack('已复制编号 JM${_album!.id}');
+                _showSnack('已复制 JM${_album!.id}');
               },
               icon: const Icon(Icons.content_copy_rounded, size: 19),
-              tooltip: '复制 JM 编号',
+              tooltip: '复制编号',
             ),
         ],
       ),
@@ -507,7 +507,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               ],
               const SizedBox(height: 24),
               _SectionTitle(
-                title: '章节列表',
+                title: '章节',
                 trailing: '${episodes.length} 话',
               ),
               const SizedBox(height: 10),
@@ -679,7 +679,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     child: TextField(
                       controller: _commentController,
                       decoration: const InputDecoration(
-                        hintText: '发表评论（需先登录 JM 账号）',
+                        hintText: '写评论...',
                       ),
                       onSubmitted: (_) => _sendComment(),
                     ),
@@ -772,7 +772,7 @@ class _ChapterCacheButton extends StatelessWidget {
         cached ? Icons.download_done_rounded : Icons.download_outlined,
         size: 18,
       ),
-      label: Text(cached ? '已缓存' : '离线缓存'),
+      label: Text(cached ? '已缓存' : '缓存'),
     );
   }
 }

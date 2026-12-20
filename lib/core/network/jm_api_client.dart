@@ -81,7 +81,7 @@ class JmApiClient {
       }
       if (!handshakeOk) {
         throw const JmApiException(
-          '无法连接到任何 JM API 节点，请在设置中测速切换线路或检查代理配置',
+          '无法连接接口，请检查网络或切换线路',
           endpoint: '/setting',
         );
       }
@@ -106,7 +106,6 @@ class JmApiClient {
     );
     final resp = await httpClient.getText(
       'https://$domain/setting',
-      // Cache buster prevents CDN/ISP from serving stale jm3_version or img_host.
       queryParameters: {'t': ts},
       headers: {
         'token': auth.token,
@@ -345,8 +344,6 @@ class JmApiClient {
     return detail;
   }
 
-  /// Primary single-shot reader call via `/comic_read` (returns images + scramble_id),
-  /// with automatic fallback to `/chapter` + `/chapter_view_template`.
   Future<ChapterRead> getChapterRead(String photoId) async {
     final cleanId = JmConfig.tryParseJmId(photoId) ?? photoId.trim();
     try {
@@ -359,9 +356,7 @@ class JmApiClient {
       if (chapter.images.isNotEmpty) {
         return chapter;
       }
-    } catch (_) {
-      // Fall through to legacy two-step endpoint.
-    }
+    } catch (_) {}
 
     final chapterDecoded = await _requestEncrypted(
       '/chapter',
@@ -507,7 +502,6 @@ class JmApiClient {
     try {
       await _requestEncrypted('/logout', isPost: true);
     } catch (_) {
-      // Clear local session regardless of server response.
     } finally {
       httpClient.clearCookies();
       _initialized = false;
@@ -540,7 +534,6 @@ class JmApiClient {
     final total = JsonParsers.asInt(map['total'], fallback: items.length);
     final count = JsonParsers.asInt(map['count'], fallback: items.length);
 
-    // JM repeats the last page when out-of-bounds; stop when count < 20 or loaded >= total.
     final hasMore = count >= 20 && page * 20 < total;
     return FavoritePageResult(
       items: items,
@@ -552,7 +545,6 @@ class JmApiClient {
     );
   }
 
-  /// Toggles favorite status and optionally enforces expected intent with automatic rollback.
   Future<FavoriteToggleResult> toggleFavorite(
     String albumId, {
     String? expectedType,
@@ -574,7 +566,6 @@ class JmApiClient {
         actualType.isNotEmpty &&
         actualType != expectedType &&
         (actualType == 'add' || actualType == 'remove')) {
-      // Roll back unintended state flip.
       await _requestEncrypted(
         '/favorite',
         isPost: true,
@@ -592,7 +583,6 @@ class JmApiClient {
     );
   }
 
-  /// Manages favorite folders: `type` in `add` | `edit` | `move` | `del`.
   Future<ApiActionResult> manageFavoriteFolder({
     required String type,
     String? folderId,
@@ -671,7 +661,6 @@ class JmApiClient {
     );
   }
 
-  /// Downloads image bytes with automatic CDN domain failover.
   Future<Uint8List> downloadImageBytes({
     required String relativePath,
     CancelToken? cancelToken,
@@ -755,7 +744,7 @@ class JmApiClient {
 
         if (resp.statusCode == 401) {
           throw const JmApiException(
-            '请先登录 JM 账号后再使用此功能',
+            '请先登录',
             statusCode: 401,
           );
         }

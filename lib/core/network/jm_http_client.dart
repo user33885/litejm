@@ -200,7 +200,6 @@ class JmHttpClient {
         } else if (lower == 'x-requested-with') {
           wireHeaders['X-JM-XRW'] = entry.value;
         } else if (lower == 'accept-encoding') {
-          // Browser manages Accept-Encoding.
         } else {
           wireHeaders[entry.key] = entry.value;
         }

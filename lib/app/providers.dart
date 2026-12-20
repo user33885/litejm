@@ -9,7 +9,6 @@ import '../core/network/jm_http_client.dart';
 import '../core/storage/cache_service.dart';
 import '../core/storage/local_store.dart';
 
-/// Overridden in `main.dart` after SharedPreferences initializes.
 final localStoreProvider = Provider<LocalStore>((ref) {
   throw UnimplementedError('localStoreProvider must be overridden at startup');
 });
@@ -48,10 +47,6 @@ final jmApiClientProvider = Provider<JmApiClient>((ref) {
     domainManager: ref.watch(domainManagerProvider),
   );
 });
-
-// -----------------------------------------------------------------------------
-// Settings Controller
-// -----------------------------------------------------------------------------
 
 class SettingsNotifier extends StateNotifier<AppSettingsData> {
   SettingsNotifier(this._store, this._httpClient, this._domainManager)
@@ -143,10 +138,6 @@ final settingsProvider =
   );
 });
 
-// -----------------------------------------------------------------------------
-// Auth / Account Controller
-// -----------------------------------------------------------------------------
-
 class AuthNotifier extends StateNotifier<UserProfile?> {
   AuthNotifier(this._store, this._api, this._http)
       : super(_store.loadUserProfile());
@@ -183,10 +174,6 @@ final authProvider = StateNotifierProvider<AuthNotifier, UserProfile?>((ref) {
     ref.watch(jmHttpClientProvider),
   );
 });
-
-// -----------------------------------------------------------------------------
-// Reading History Controller (Local precise chapter & page tracking)
-// -----------------------------------------------------------------------------
 
 class ReadingHistoryNotifier extends StateNotifier<List<ReadingHistoryItem>> {
   ReadingHistoryNotifier(this._store) : super(_store.loadHistory());
@@ -230,10 +217,6 @@ final readingHistoryProvider =
   return ReadingHistoryNotifier(ref.watch(localStoreProvider));
 });
 
-// -----------------------------------------------------------------------------
-// Search History Controller
-// -----------------------------------------------------------------------------
-
 class SearchHistoryNotifier extends StateNotifier<List<String>> {
   SearchHistoryNotifier(this._store) : super(_store.loadSearchHistory());
 
@@ -266,10 +249,6 @@ final searchHistoryProvider =
     StateNotifierProvider<SearchHistoryNotifier, List<String>>((ref) {
   return SearchHistoryNotifier(ref.watch(localStoreProvider));
 });
-
-// -----------------------------------------------------------------------------
-// Offline Chapter Download & Cache Controller
-// -----------------------------------------------------------------------------
 
 class DownloadProgress {
   const DownloadProgress({

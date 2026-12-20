@@ -26,8 +26,6 @@ class JmCrypto {
     );
   }
 
-  /// Strips leading non-ASCII garbage (seen in BytePlus domain text payloads)
-  /// and decrypts Base64 + AES-256-ECB + PKCS7 payload into UTF-8 text.
   static String decodeRespData(
     String rawBase64,
     String timestamp, {
@@ -50,7 +48,6 @@ class JmCrypto {
       );
     }
 
-    // MD5 hex string encoded as UTF-8 produces 32 bytes -> AES-256-ECB.
     final keyBytes = Uint8List.fromList(utf8.encode(md5Hex('$timestamp$sec')));
     final cipher = ECBBlockCipher(AESEngine())
       ..init(false, KeyParameter(keyBytes));
@@ -74,7 +71,6 @@ class JmCrypto {
     return utf8.decode(out.sublist(0, out.length - padLen));
   }
 
-  /// Helper used for round-trip unit tests.
   static String encodeRespData(
     String plainText,
     String timestamp, {
@@ -99,7 +95,6 @@ class JmCrypto {
     return base64.encode(out);
   }
 
-  /// Extracts a JSON object defensively even if PHP warnings prepend/append text.
   static Map<String, dynamic> extractJsonObject(String raw) {
     final trimmed = raw.trim().replaceFirst(RegExp(r'^\uFEFF'), '');
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {

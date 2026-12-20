@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../crypto/jm_scramble.dart';
 
-/// Zero-reencode GPU Canvas descrambling renderer.
 class DescrambledPageView extends ConsumerStatefulWidget {
   const DescrambledPageView({
     super.key,

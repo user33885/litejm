@@ -35,7 +35,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('分类与排行'),
+        title: const Text('分类'),
         actions: [
           IconButton(
             onPressed: () => context.push('/search'),
@@ -378,7 +378,7 @@ class _TagBlocksTabState extends ConsumerState<_TagBlocksTab>
         children: [
           if (overview.categories.isNotEmpty) ...[
             Text(
-              '频道分区',
+              '分区',
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,

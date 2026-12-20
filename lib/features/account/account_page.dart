@@ -113,9 +113,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   children: [
                     ListTile(
                       leading: const Icon(Icons.speed_rounded, size: 20),
-                      title: const Text('网络线路与测速'),
+                      title: const Text('网络线路'),
                       subtitle: Text(
-                        '当前 API: ${domainManager.activeApiDomain}',
+                        domainManager.activeApiDomain,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12),
@@ -129,22 +129,9 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         Icons.collections_bookmark_outlined,
                         size: 20,
                       ),
-                      title: const Text('本地阅读历史与离线缓存'),
-                      subtitle: const Text(
-                        '精确到章节页码，本地独立持久化',
-                        style: TextStyle(fontSize: 12),
-                      ),
+                      title: const Text('阅读历史与缓存'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => context.go('/shelf'),
-                    ),
-                    const Divider(indent: 16, endIndent: 16),
-                    const ListTile(
-                      leading: Icon(Icons.shield_outlined, size: 20),
-                      title: Text('架构说明'),
-                      subtitle: Text(
-                        'LiteJM 为纯客户端无服务端软件，所有请求均由设备直连 JM 官方接口',
-                        style: TextStyle(fontSize: 12),
-                      ),
                     ),
                   ],
                 ),
@@ -172,7 +159,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '登录 JM 账号（可选）',
+                  '登录',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -180,15 +167,6 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   ),
                 ),
               ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '不登录也可正常浏览、搜索、阅读与离线缓存；登录后可同步官方收藏夹、每日签到、点赞及发表评论。凭证仅保存在本机并直连官方接口。',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.5,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -337,14 +315,16 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _dailyStatus ?? '领取每日经验与 JCoin 奖励',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: theme.colorScheme.onSurfaceVariant,
+                      if (_dailyStatus != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          _dailyStatus!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -361,7 +341,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           ),
                         )
                       : const Icon(Icons.task_alt_rounded, size: 17),
-                  label: const Text('立即签到'),
+                  label: const Text('签到'),
                 ),
               ],
             ),

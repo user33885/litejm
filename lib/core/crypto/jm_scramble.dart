@@ -33,7 +33,6 @@ class JmScramble {
   static const int scramble268850 = 268850;
   static const int scramble421926 = 421926;
 
-  /// Strips query params, path prefix, and file extension (e.g. `00001.webp` -> `00001`).
   static String extractFilenameStem(String imageNameOrUrl) {
     var clean = imageNameOrUrl.trim();
     final qIdx = clean.indexOf('?');
@@ -51,7 +50,6 @@ class JmScramble {
     return clean;
   }
 
-  /// Returns the number of vertical slices to unscramble. `0` means no descrambling needed.
   static int getScrambleNum({
     required int scrambleId,
     required int photoId,
@@ -69,8 +67,6 @@ class JmScramble {
     return (lastCode % mod) * 2 + 2;
   }
 
-  /// Computes exact non-overlapping source->destination vertical strip mappings
-  /// for GPU Canvas rendering (`canvas.drawImageRect`) without re-encoding pixels.
   static List<SliceMapping> computeSliceMappings({
     required int imageHeight,
     required int numSlices,

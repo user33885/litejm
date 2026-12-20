@@ -76,8 +76,7 @@ class _HistoryTab extends ConsumerWidget {
     if (history.isEmpty) {
       return const EmptyStateView(
         icon: Icons.history_rounded,
-        title: '暂无本地阅读记录',
-        subtitle: '阅读任意漫画后会自动记录当前话数与页码，方便断点续读',
+        title: '暂无阅读记录',
       );
     }
 
@@ -93,7 +92,7 @@ class _HistoryTab extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  '本地精确记录 ${history.length} 部',
+                  '共 ${history.length} 部',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -106,7 +105,7 @@ class _HistoryTab extends ConsumerWidget {
               TextButton(
                 onPressed: () =>
                     ref.read(readingHistoryProvider.notifier).clearAll(),
-                child: const Text('清空历史'),
+                child: const Text('清空'),
               ),
             ],
           ),
@@ -413,9 +412,8 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
     if (user == null) {
       return EmptyStateView(
         icon: Icons.cloud_outlined,
-        title: '未登录 JM 账号',
-        subtitle: '登录后可同步官方云端收藏夹，并支持新建、管理收藏分组',
-        actionLabel: '前往登录',
+        title: '未登录',
+        actionLabel: '去登录',
         onAction: () => context.go('/account'),
       );
     }
@@ -443,7 +441,7 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
                 child: Row(
                   children: [
                     ChoiceChip(
-                      label: const Text('全部收藏'),
+                      label: const Text('全部'),
                       selected: _folderId == '0',
                       onSelected: (_) {
                         if (_folderId != '0') {
@@ -473,7 +471,7 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
                         Icons.create_new_folder_outlined,
                         size: 16,
                       ),
-                      label: const Text('新建分组'),
+                      label: const Text('新建'),
                       onPressed: _createFolderDialog,
                     ),
                     if (activeCustomFolder != null) ...[
@@ -483,7 +481,7 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
                           Icons.delete_outline_rounded,
                           size: 16,
                         ),
-                        label: const Text('删除当前分组'),
+                        label: const Text('删除分组'),
                         onPressed: () =>
                             _deleteCurrentFolder(activeCustomFolder!),
                       ),
@@ -536,7 +534,7 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
                   : _items.isEmpty
                       ? EmptyStateView(
                           icon: Icons.bookmark_border_rounded,
-                          title: '该收藏夹暂无漫画',
+                          title: '暂无收藏',
                           actionLabel: '刷新',
                           onAction: () => _load(refresh: true),
                         )
@@ -615,16 +613,12 @@ class _OfflineCacheTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cacheState = ref.watch(offlineCacheProvider);
-    final byteCache = ref.watch(imageByteCacheProvider);
     final theme = Theme.of(context);
 
     if (cacheState.chapters.isEmpty && cacheState.activeDownloads.isEmpty) {
-      return EmptyStateView(
+      return const EmptyStateView(
         icon: Icons.download_for_offline_outlined,
-        title: '暂无离线缓存章节',
-        subtitle: byteCache.isPersistentDisk
-            ? '在漫画详情页点击章节旁的下载图标即可缓存到本地离线阅读'
-            : '浏览器预览模式使用内存缓存（关闭标签页后会释放），原生 App 端会持久化到本机磁盘',
+        title: '暂无离线缓存',
       );
     }
 
@@ -653,7 +647,7 @@ class _OfflineCacheTab extends ConsumerWidget {
               TextButton(
                 onPressed: () =>
                     ref.read(offlineCacheProvider.notifier).clearAll(),
-                child: const Text('全部清理'),
+                child: const Text('清空'),
               ),
             ],
           ),
@@ -737,7 +731,7 @@ class _OfflineCacheTab extends ConsumerWidget {
                               ),
                             ),
                             child: const Text(
-                              '离线读',
+                              '阅读',
                               style: TextStyle(fontSize: 12),
                             ),
                           ),

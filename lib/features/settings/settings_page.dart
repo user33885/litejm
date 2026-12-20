@@ -57,9 +57,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       if (!mounted) return;
       setState(() => _discovering = false);
       _snack(
-        list.isNotEmpty
-            ? '已从官方节点发现 ${list.length} 个最新 API 域名'
-            : '未能拉取到新域名，继续使用内置与自定义列表',
+        list.isNotEmpty ? '已更新 ${list.length} 个域名' : '未获取到新域名',
       );
     } catch (e) {
       if (!mounted) return;
@@ -82,9 +80,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _probingApi = false;
       });
       final okCount = results.where((r) => r.ok).length;
-      _snack(
-        'API 测速完成：$okCount/${results.length} 可用，已切至 ${dm.activeApiDomain}',
-      );
+      _snack('测速完成：$okCount/${results.length} 可用');
     } catch (e) {
       if (!mounted) return;
       setState(() => _probingApi = false);
@@ -106,9 +102,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _probingImg = false;
       });
       final okCount = results.where((r) => r.ok).length;
-      _snack(
-        '图床测速完成：$okCount/${results.length} 可用，已切至 ${dm.activeImageDomain}',
-      );
+      _snack('测速完成：$okCount/${results.length} 可用');
     } catch (e) {
       if (!mounted) return;
       setState(() => _probingImg = false);
@@ -121,12 +115,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final value = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isApi ? '添加自定义 API 域名' : '添加自定义图床域名'),
+        title: Text(isApi ? '添加 API 域名' : '添加图床域名'),
         content: TextField(
           controller: controller,
           autofocus: true,
           decoration: InputDecoration(
-            hintText: isApi ? '例如 www.example.com' : '例如 cdn-msp.example.com',
+            hintText: isApi ? 'www.example.com' : 'cdn.example.com',
           ),
         ),
         actions: [
@@ -149,7 +143,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         : await ref.read(settingsProvider.notifier).addCustomImageDomain(value);
     if (!mounted) return;
     if (!added) {
-      _snack('域名格式无效，请输入有效主机名（例如 www.example.com）');
+      _snack('域名格式无效');
       return;
     }
     setState(() {});
@@ -165,7 +159,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final imgProbeMap = {for (final p in _imgProbes) p.domain: p};
 
     return Scaffold(
-      appBar: AppBar(title: const Text('设置与网络线路')),
+      appBar: AppBar(title: const Text('设置')),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 780),
@@ -182,18 +176,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            '界面主题',
+                            '主题',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '极简墨黑 / 暖白纸张',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -227,7 +213,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     const Divider(indent: 16, endIndent: 16),
                     SwitchListTile(
                       title: const Text('封面隐私模糊'),
-                      subtitle: const Text('在列表与详情页对封面应用高斯模糊，适合开发与公共环境浏览'),
                       value: settings.privacyBlur,
                       onChanged: (_) => ref
                           .read(settingsProvider.notifier)
@@ -240,7 +225,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            '默认阅读模式',
+                            '阅读模式',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w500,
@@ -254,11 +239,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               segments: const [
                                 ButtonSegment(
                                   value: ReaderMode.webtoon,
-                                  label: Text('条漫滚动'),
+                                  label: Text('条漫'),
                                 ),
                                 ButtonSegment(
                                   value: ReaderMode.singlePage,
-                                  label: Text('单页翻页'),
+                                  label: Text('单页'),
                                 ),
                               ],
                               selected: {settings.readerMode},
@@ -280,7 +265,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             children: [
                               const Expanded(
                                 child: Text(
-                                  '阅读器后台预加载页数',
+                                  '预加载页数',
                                   style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w500,
@@ -317,7 +302,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _GroupHeading('API 线路与防失联'),
+              const _GroupHeading('API 线路'),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -341,23 +326,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                     ),
                                   )
                                 : const Icon(Icons.speed_rounded, size: 17),
-                            label: const Text('并发测速并选最快'),
+                            label: const Text('测速'),
                           ),
                           OutlinedButton.icon(
                             onPressed: _discovering ? null : _discoverDomains,
                             icon: const Icon(Icons.sync_rounded, size: 17),
-                            label: const Text('拉取最新域名'),
+                            label: const Text('刷新域名'),
                           ),
                           OutlinedButton.icon(
                             onPressed: () => _addDomainDialog(isApi: true),
                             icon: const Icon(Icons.add_rounded, size: 17),
-                            label: const Text('自定义域名'),
+                            label: const Text('添加'),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        '协议版本：${dm.appVersion}  |  当前节点：${dm.activeApiDomain}',
+                        '${dm.activeApiDomain} · v${dm.appVersion}',
                         style: TextStyle(
                           fontSize: 12,
                           color: theme.colorScheme.onSurfaceVariant,
@@ -419,7 +404,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _GroupHeading('图床 CDN 线路'),
+              const _GroupHeading('图床线路'),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
@@ -445,12 +430,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                     Icons.image_search_rounded,
                                     size: 17,
                                   ),
-                            label: const Text('图床测速'),
+                            label: const Text('测速'),
                           ),
                           OutlinedButton.icon(
                             onPressed: () => _addDomainDialog(isApi: false),
                             icon: const Icon(Icons.add_rounded, size: 17),
-                            label: const Text('自定义图床'),
+                            label: const Text('添加'),
                           ),
                         ],
                       ),
@@ -509,62 +494,46 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _GroupHeading('代理与网络'),
+              const _GroupHeading('代理'),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        kIsWeb
-                            ? '当前处于浏览器本地预览模式，网络请求由本机预览桥接服务直出；在 Android / iOS / 鸿蒙真机上可在此填写独立 HTTP 代理地址。'
-                            : '留空则默认跟随系统网络环境，如需指定独立代理可填写 host:port（例如 127.0.0.1:7897）。',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.5,
-                          color: theme.colorScheme.onSurfaceVariant,
+                      Expanded(
+                        child: TextField(
+                          controller: _proxyController,
+                          enabled: !kIsWeb,
+                          decoration: InputDecoration(
+                            hintText: '127.0.0.1:7897',
+                            labelText: kIsWeb ? 'HTTP 代理（仅客户端可用）' : 'HTTP 代理',
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _proxyController,
-                              enabled: !kIsWeb,
-                              decoration: const InputDecoration(
-                                hintText: '127.0.0.1:7897',
-                                labelText: 'HTTP 代理地址',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: kIsWeb
-                                ? null
-                                : () async {
-                                    await ref
-                                        .read(settingsProvider.notifier)
-                                        .setProxyAddress(_proxyController.text);
-                                    _snack('代理配置已保存');
-                                  },
-                            child: const Text('应用'),
-                          ),
-                        ],
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: kIsWeb
+                            ? null
+                            : () async {
+                                await ref
+                                    .read(settingsProvider.notifier)
+                                    .setProxyAddress(_proxyController.text);
+                                _snack('已保存');
+                              },
+                        child: const Text('应用'),
                       ),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 22),
-              const _GroupHeading('本地缓存'),
+              const _GroupHeading('缓存'),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.storage_outlined, size: 20),
-                  title: const Text('图片与章节缓存'),
+                  title: const Text('本地缓存'),
                   subtitle: Text(
-                    '当前占用：${formatBytes(_cacheBytes)}',
+                    formatBytes(_cacheBytes),
                     style: const TextStyle(
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -573,9 +542,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     onPressed: () async {
                       await ref.read(offlineCacheProvider.notifier).clearAll();
                       await _refreshCacheSize();
-                      _snack('已清理全部图片与章节缓存');
+                      _snack('已清理缓存');
                     },
-                    child: const Text('清理缓存'),
+                    child: const Text('清理'),
                   ),
                 ),
               ),

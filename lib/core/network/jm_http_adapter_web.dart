@@ -3,9 +3,7 @@ import 'package:dio/dio.dart';
 void configureDioPlatformAdapter(
   Dio dio, {
   String? proxyAddress,
-}) {
-  // On Flutter Web, Dio automatically uses BrowserHttpClientAdapter.
-}
+}) {}
 
 bool shouldUseWebLocalProxy() {
   final host = Uri.base.host.toLowerCase();

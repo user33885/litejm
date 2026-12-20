@@ -139,7 +139,6 @@ class AlbumDetail {
 
   bool get isSingleChapter => episodes.isEmpty;
 
-  /// Effective ordered chapter list: single-chapter albums synthesize a 1-item list.
   List<AlbumEpisode> get effectiveEpisodes {
     if (episodes.isNotEmpty) return episodes;
     return [AlbumEpisode(id: id, sort: '1', name: '全一话')];

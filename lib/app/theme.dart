@@ -3,7 +3,6 @@
 class LiteJmPalette {
   const LiteJmPalette._();
 
-  // Dark Mode - Ink & Slate
   static const darkCanvas = Color(0xFF0E0F12);
   static const darkSurface = Color(0xFF16181D);
   static const darkSurfaceAlt = Color(0xFF1E2128);
@@ -12,7 +11,6 @@ class LiteJmPalette {
   static const darkTextMuted = Color(0xFF8E95A5);
   static const darkAccent = Color(0xFFE05A47);
 
-  // Light Mode - Warm Paper & Ink
   static const lightCanvas = Color(0xFFF6F5F0);
   static const lightSurface = Color(0xFFFFFFFF);
   static const lightSurfaceAlt = Color(0xFFEEECE5);

@@ -288,13 +288,13 @@ void main() {
     expect(find.text('LiteJM'), findsOneWidget);
     expect(find.text('编辑精选'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('设置与线路'));
+    await tester.tap(find.byTooltip('设置').first);
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('设置与网络线路'), findsOneWidget);
+    expect(find.text('设置'), findsWidgets);
 
     await tester.tap(find.text('浅色'));
     await tester.pumpAndSettle();
-    final settingsCtx = tester.element(find.text('设置与网络线路'));
+    final settingsCtx = tester.element(find.text('主题'));
     expect(Theme.of(settingsCtx).brightness, Brightness.light);
     expect(
       Theme.of(settingsCtx).scaffoldBackgroundColor,
@@ -330,22 +330,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // 1. Discover mobile compact AppBar + bottom NavigationBar
       expect(find.text('LiteJM'), findsOneWidget);
       expect(find.text('发现'), findsOneWidget);
       expect(find.text('分类'), findsOneWidget);
       expect(find.text('书架'), findsOneWidget);
       expect(find.text('我的'), findsOneWidget);
 
-      // 2. Open Settings on 360px phone -> verify stacked SegmentedButton & Slider cause ZERO overflow
-      await tester.tap(find.byTooltip('线路测速与设置'));
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
-      expect(find.text('设置与网络线路'), findsOneWidget);
+      expect(find.text('主题'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // 3. Switch across Category, Shelf, Account tabs on 360px phone
       await tester.tap(find.text('分类'));
       await tester.pumpAndSettle();
       expect(find.text('排行筛选'), findsOneWidget);
@@ -356,13 +353,12 @@ void main() {
       expect(find.text('阅读历史'), findsOneWidget);
       await tester.tap(find.text('云端收藏'));
       await tester.pumpAndSettle();
-      expect(find.text('未登录 JM 账号'), findsOneWidget);
+      expect(find.text('未登录'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // Login on Account tab -> verify Profile card + Cloud Favorites auto-load!
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      expect(find.text('登录 JM 账号（可选）'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
       await tester.enterText(
         find.byType(TextField).first,
         'long_mobile_test_username_123456',
@@ -378,7 +374,6 @@ void main() {
       expect(find.text('云端收藏同步验证作品'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // 4. Go back to Discover -> open Search
       await tester.tap(find.text('发现'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('搜索'));
@@ -388,31 +383,29 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      // 5. Open Detail page on 360px phone -> verify full-width action buttons & long episode/comment zero overflow
       await tester.tap(find.textContaining('这是一个很长的测试漫画'));
       await tester.pumpAndSettle();
       expect(find.text('开始阅读'), findsOneWidget);
-      expect(find.text('章节列表'), findsOneWidget);
+      expect(find.text('章节'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      // 6. Open Reader -> toggle single-page mode -> pop back -> verify dispose() causes ZERO Riverpod errors!
       await tester.tap(find.text('开始阅读'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('条漫模式'), findsOneWidget);
+      expect(find.text('条漫'), findsOneWidget);
       expect(find.text('目录 (2)'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.text('条漫模式'));
+      await tester.tap(find.text('条漫'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('单页翻页'), findsOneWidget);
+      expect(find.text('单页'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      expect(find.text('章节列表'), findsOneWidget);
+      expect(find.text('章节'), findsOneWidget);
       expect(find.textContaining('继续阅读'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -448,12 +441,12 @@ void main() {
 
       await tester.tap(find.text('书架'));
       await tester.pumpAndSettle();
-      expect(find.text('暂无本地阅读记录'), findsOneWidget);
+      expect(find.text('暂无阅读记录'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
-      expect(find.text('登录 JM 账号（可选）'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
