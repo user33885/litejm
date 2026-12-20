@@ -1,0 +1,74 @@
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../core/models/user_models.dart';
+import 'providers.dart';
+import 'router.dart';
+import 'theme.dart';
+
+class LiteJmScrollBehavior extends MaterialScrollBehavior {
+  const LiteJmScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
+}
+
+class LiteJmApp extends ConsumerStatefulWidget {
+  const LiteJmApp({super.key});
+
+  @override
+  ConsumerState<LiteJmApp> createState() => _LiteJmAppState();
+}
+
+class _LiteJmAppState extends ConsumerState<LiteJmApp> {
+  late final GoRouter _router;
+
+  @override
+  void initState() {
+    super.initState();
+    _router = createAppRouter();
+  }
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themePref = ref.watch(
+      settingsProvider.select((s) => s.themePreference),
+    );
+
+    final themeMode = switch (themePref) {
+      AppThemePreference.dark => ThemeMode.dark,
+      AppThemePreference.light => ThemeMode.light,
+      AppThemePreference.system => ThemeMode.system,
+    };
+
+    final activeLightTheme = themePref == AppThemePreference.dark
+        ? LiteJmTheme.dark()
+        : LiteJmTheme.light();
+    final activeDarkTheme = themePref == AppThemePreference.light
+        ? LiteJmTheme.light()
+        : LiteJmTheme.dark();
+
+    return MaterialApp.router(
+      title: 'LiteJM',
+      debugShowCheckedModeBanner: false,
+      scrollBehavior: const LiteJmScrollBehavior(),
+      theme: activeLightTheme,
+      darkTheme: activeDarkTheme,
+      themeMode: themeMode,
+      routerConfig: _router,
+    );
+  }
+}

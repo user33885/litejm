@@ -1,0 +1,171 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:litejm/core/crypto/jm_crypto.dart';
+import 'package:litejm/core/crypto/jm_scramble.dart';
+import 'package:litejm/core/models/comic_models.dart';
+import 'package:litejm/core/models/json_parsers.dart';
+import 'package:litejm/core/network/jm_config.dart';
+
+void main() {
+  group('JmCrypto', () {
+    test('AES-256-ECB round-trip with UTF-8 Chinese text and leading junk', () {
+      const ts = '1766000000';
+      const plain = '{"code":200,"name":"测试漫画作品","list":[1,2,3]}';
+      final enc = JmCrypto.encodeRespData(plain, ts);
+      expect(JmCrypto.decodeRespData(enc, ts), plain);
+
+      // Verify leading non-ASCII garbage stripping (seen on BytePlus domain files).
+      final withPrefix = '\uFEFF\u4E2D$enc\n';
+      expect(JmCrypto.decodeRespData(withPrefix, ts), plain);
+    });
+
+    test('AES-256-ECB handles exact 16-byte multiple payload', () {
+      const ts = '1700000000';
+      const plain = '0123456789abcdef'; // 16 bytes -> full 16-byte PKCS7 block
+      final enc = JmCrypto.encodeRespData(plain, ts);
+      expect(JmCrypto.decodeRespData(enc, ts), plain);
+    });
+
+    test('buildTokenHeaders formats tokenparam and MD5 token properly', () {
+      const ts = '1700566805';
+      final h = JmCrypto.buildTokenHeaders(
+        ts,
+        version: '2.1.15',
+        secret: '185Hcomic3PAPP7R',
+      );
+      expect(h.tokenParam, '1700566805,2.1.15');
+      expect(h.token.length, 32);
+      expect(h.token, JmCrypto.md5Hex('1700566805185Hcomic3PAPP7R'));
+    });
+
+    test('extractJsonObject survives BOM and prepended PHP warning text', () {
+      const raw = '\uFEFFWarning: undefined index\n{"code": 200, "data": "abc"}';
+      final parsed = JmCrypto.extractJsonObject(raw);
+      expect(parsed['code'], 200);
+      expect(parsed['data'], 'abc');
+    });
+  });
+
+  group('JmScramble', () {
+    test('matches Python reference get_num on all 8 boundary vectors', () {
+      const vectors = [
+        (220980, 200000, '00001', 0),
+        (220980, 250000, '00001', 10),
+        (220980, 300000, '00001', 16),
+        (220980, 421925, '00005', 14),
+        (220980, 421926, '00005', 4),
+        (220980, 500000, '00012', 2),
+        (220980, 1234567, '00099', 6),
+        (220980, 287234, '00001', 12),
+      ];
+      for (final (sid, aid, stem, expected) in vectors) {
+        expect(
+          JmScramble.getScrambleNum(
+            scrambleId: sid,
+            photoId: aid,
+            filenameWithoutExt: stem,
+          ),
+          expected,
+          reason: 'Vector ($sid, $aid, $stem)',
+        );
+      }
+    });
+
+    test('computeSliceMappings partitions source and dest rows with zero gaps or overlaps', () {
+      for (final height in [100, 103, 777, 1280, 1923, 2507]) {
+        for (final numSlices in [0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20]) {
+          final slices = JmScramble.computeSliceMappings(
+            imageHeight: height,
+            numSlices: numSlices,
+          );
+          expect(slices, isNotEmpty);
+
+          final srcCovered = List<bool>.filled(height, false);
+          final dstCovered = List<bool>.filled(height, false);
+          var sumHeight = 0;
+
+          for (final s in slices) {
+            expect(s.height, greaterThan(0));
+            sumHeight += s.height;
+            for (var y = s.srcTop; y < s.srcTop + s.height; y++) {
+              expect(srcCovered[y], isFalse, reason: 'Duplicate src row $y');
+              srcCovered[y] = true;
+            }
+            for (var y = s.dstTop; y < s.dstTop + s.height; y++) {
+              expect(dstCovered[y], isFalse, reason: 'Duplicate dst row $y');
+              dstCovered[y] = true;
+            }
+          }
+
+          expect(sumHeight, height);
+          expect(srcCovered.every((v) => v), isTrue);
+          expect(dstCovered.every((v) => v), isTrue);
+        }
+      }
+    });
+
+    test('extractFilenameStem handles extensions, paths, and query strings', () {
+      expect(JmScramble.extractFilenameStem('00001.webp'), '00001');
+      expect(
+        JmScramble.extractFilenameStem('https://cdn/media/photos/123/00042.jpg?v=2'),
+        '00042',
+      );
+    });
+  });
+
+  group('JmConfig & Defensive Parsers', () {
+    test('tryParseJmId parses numeric IDs, JM prefix, and URLs', () {
+      expect(JmConfig.tryParseJmId('422866'), '422866');
+      expect(JmConfig.tryParseJmId('JM422866'), '422866');
+      expect(JmConfig.tryParseJmId('jm10086'), '10086');
+      expect(JmConfig.tryParseJmId('https://18comic.vip/album/350234/'), '350234');
+      expect(JmConfig.tryParseJmId('https://example.com/photo/99901'), '99901');
+      expect(JmConfig.tryParseJmId('normal search keyword'), isNull);
+    });
+
+    test('parseDiscoveredServerList handles Server strings and jm3_Server 2D arrays', () {
+      final parsed = JmConfig.parseDiscoveredServerList({
+        'Server': ['www.cdnutc.club', 'https://www.cdngwc.net/'],
+        'jm3_Server': [
+          ['www.cdnutc.club', '線路1'],
+          ['www.cdnbtd.me', '線路5'],
+          ['[invalid domain]', 'bad'],
+        ],
+      });
+      expect(parsed, ['www.cdnutc.club', 'www.cdngwc.net', 'www.cdnbtd.me']);
+    });
+
+    test('Models survive mixed int/String/null payloads without type errors', () {
+      final album = AlbumDetail.fromJson({
+        'id': 287234,
+        'name': 'Title &amp; Test<br>Line2',
+        'author': ['Author A'],
+        'description': null,
+        'total_views': 12345,
+        'likes': '99',
+        'total_photos': '35',
+        'comment_total': null,
+        'tags': 'Tag1 Tag2',
+        'works': [],
+        'actors': null,
+        'series_id': 0,
+        'series': [],
+        'related_list': [
+          {'id': 111, 'name': 'Rel 1', 'author': ['Auth']},
+        ],
+        'addtime': '1700000000',
+        'liked': 1,
+        'is_favorite': 'false',
+      });
+
+      expect(album.id, '287234');
+      expect(album.name, 'Title & Test\nLine2');
+      expect(album.totalPhotos, 35);
+      expect(album.tags, ['Tag1', 'Tag2']);
+      expect(album.liked, isTrue);
+      expect(album.isFavorite, isFalse);
+      expect(album.effectiveEpisodes.length, 1);
+      expect(album.relatedList.first.id, '111');
+      expect(JsonParsers.stripHtml('<b>Hello</b> &nbsp; World'), 'Hello   World');
+    });
+  });
+}

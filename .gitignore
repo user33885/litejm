@@ -6,6 +6,9 @@ desktop.ini
 # Editors / IDEs
 .vscode/
 .idea/
+*.iml
+*.ipr
+*.iws
 *.swp
 *.swo
 
@@ -16,3 +19,25 @@ desktop.ini
 
 # Logs
 *.log
+
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+/build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.app
+*.class
+*.pyc
+*.pyo
+*.apk
+*.aab
+*.ipa
+*.hap
+*.hsp
+*.symbol
+*.map.json
+doc/api/
+coverage/

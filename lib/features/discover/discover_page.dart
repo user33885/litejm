@@ -1,0 +1,871 @@
+﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/providers.dart';
+import '../../core/models/comic_models.dart';
+import '../../core/models/user_models.dart';
+import '../../core/widgets/comic_card.dart';
+import '../../core/widgets/state_views.dart';
+
+class DiscoverPage extends ConsumerStatefulWidget {
+  const DiscoverPage({super.key});
+
+  @override
+  ConsumerState<DiscoverPage> createState() => _DiscoverPageState();
+}
+
+class _DiscoverPageState extends ConsumerState<DiscoverPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 5, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(settingsProvider);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            const Text('发现'),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  child: InkWell(
+                    onTap: () => context.push('/search'),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: theme.colorScheme.outline),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            size: 17,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '搜索作品、作者、标签或 JM 编号',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            onPressed: () =>
+                ref.read(settingsProvider.notifier).togglePrivacyBlur(),
+            icon: Icon(
+              settings.privacyBlur
+                  ? Icons.visibility_off_rounded
+                  : Icons.visibility_outlined,
+              size: 20,
+              color: settings.privacyBlur ? theme.colorScheme.primary : null,
+            ),
+            tooltip: settings.privacyBlur ? '关闭封面模糊' : '开启封面隐私模糊',
+          ),
+          IconButton(
+            onPressed: () => ref.read(settingsProvider.notifier).setTheme(
+                  isDark ? AppThemePreference.light : AppThemePreference.dark,
+                ),
+            icon: Icon(
+              isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              size: 20,
+            ),
+            tooltip: isDark ? '切换浅色纸张主题' : '切换深色墨黑主题',
+          ),
+          IconButton(
+            onPressed: () => context.push('/settings'),
+            icon: const Icon(Icons.tune_rounded, size: 20),
+            tooltip: '线路测速与设置',
+          ),
+          const SizedBox(width: 4),
+        ],
+        bottom: TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          dividerColor: Colors.transparent,
+          indicatorSize: TabBarIndicatorSize.label,
+          indicatorWeight: 2,
+          labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          unselectedLabelStyle: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w400,
+          ),
+          tabs: const [
+            Tab(text: '推荐'),
+            Tab(text: '最新'),
+            Tab(text: '连载'),
+            Tab(text: '每周必看'),
+            Tab(text: '随机'),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: const [
+          _PromoteTab(),
+          _LatestTab(),
+          _SerializationTab(),
+          _WeeklyTab(),
+          _RandomTab(),
+        ],
+      ),
+    );
+  }
+}
+
+class _PromoteTab extends ConsumerStatefulWidget {
+  const _PromoteTab();
+
+  @override
+  ConsumerState<_PromoteTab> createState() => _PromoteTabState();
+}
+
+class _PromoteTabState extends ConsumerState<_PromoteTab>
+    with AutomaticKeepAliveClientMixin {
+  List<PromoteSection>? _sections;
+  String? _error;
+  bool _loading = true;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final sections = await ref.read(jmApiClientProvider).getPromote(page: 0);
+      if (!mounted) return;
+      setState(() {
+        _sections = sections;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading && _sections == null) {
+      return const SingleChildScrollView(child: ComicGridSkeleton(itemCount: 8));
+    }
+    if (_error != null && _sections == null) {
+      return ErrorStateView(
+        message: _error!,
+        onRetry: _load,
+        secondaryLabel: '网络测速',
+        onSecondary: () => context.push('/settings'),
+      );
+    }
+
+    final sections = _sections ?? const [];
+    if (sections.isEmpty) {
+      return EmptyStateView(
+        icon: Icons.inbox_outlined,
+        title: '暂无推荐内容',
+        actionLabel: '重新加载',
+        onAction: _load,
+      );
+    }
+
+    final theme = Theme.of(context);
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        itemCount: sections.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 24),
+        itemBuilder: (context, idx) {
+          final section = sections[idx];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 3,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        section.title.isNotEmpty ? section.title : '精选推荐',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (section.id.isNotEmpty)
+                      TextButton(
+                        onPressed: () => context.push(
+                          '/promote/${section.id}?title=${Uri.encodeQueryComponent(section.title)}',
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('查看全部', style: TextStyle(fontSize: 13)),
+                            SizedBox(width: 2),
+                            Icon(Icons.chevron_right_rounded, size: 17),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 256,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: section.content.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (context, i) {
+                    final comic = section.content[i];
+                    return SizedBox(
+                      width: 146,
+                      child: ComicCard(
+                        comic: comic,
+                        onTap: () => context.push('/album/${comic.id}'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _LatestTab extends ConsumerStatefulWidget {
+  const _LatestTab();
+
+  @override
+  ConsumerState<_LatestTab> createState() => _LatestTabState();
+}
+
+class _LatestTabState extends ConsumerState<_LatestTab>
+    with AutomaticKeepAliveClientMixin {
+  List<ComicSummary> _items = const [];
+  bool _loading = true;
+  bool _loadingMore = false;
+  int _page = 1;
+  bool _hasMore = true;
+  String? _error;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(refresh: true);
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    if (refresh) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _page = 1;
+        _hasMore = true;
+      });
+    } else {
+      if (_loadingMore || !_hasMore) return;
+      setState(() => _loadingMore = true);
+    }
+
+    final targetPage = refresh ? 1 : _page + 1;
+    try {
+      final list = await ref.read(jmApiClientProvider).getLatest(page: targetPage);
+      if (!mounted) return;
+      setState(() {
+        if (refresh) {
+          _items = list;
+        } else {
+          final existing = _items.map((e) => e.id).toSet();
+          final fresh = list.where((e) => !existing.contains(e.id)).toList();
+          _items = [..._items, ...fresh];
+          if (fresh.isEmpty) _hasMore = false;
+        }
+        _page = targetPage;
+        if (list.length < 20) _hasMore = false;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (refresh) _error = e.toString();
+        _loading = false;
+        _loadingMore = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading && _items.isEmpty) {
+      return const SingleChildScrollView(child: ComicGridSkeleton());
+    }
+    if (_error != null && _items.isEmpty) {
+      return ErrorStateView(
+        message: _error!,
+        onRetry: () => _load(refresh: true),
+        secondaryLabel: '网络测速',
+        onSecondary: () => context.push('/settings'),
+      );
+    }
+
+    return _PagedComicGrid(
+      items: _items,
+      hasMore: _hasMore,
+      loadingMore: _loadingMore,
+      onRefresh: () => _load(refresh: true),
+      onLoadMore: () => _load(refresh: false),
+    );
+  }
+}
+
+class _SerializationTab extends ConsumerStatefulWidget {
+  const _SerializationTab();
+
+  @override
+  ConsumerState<_SerializationTab> createState() => _SerializationTabState();
+}
+
+class _SerializationTabState extends ConsumerState<_SerializationTab>
+    with AutomaticKeepAliveClientMixin {
+  List<ComicSummary> _items = const [];
+  bool _loading = true;
+  bool _loadingMore = false;
+  int _page = 1;
+  bool _hasMore = true;
+  String? _error;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(refresh: true);
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    if (refresh) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _page = 1;
+        _hasMore = true;
+      });
+    } else {
+      if (_loadingMore || !_hasMore) return;
+      setState(() => _loadingMore = true);
+    }
+
+    final targetPage = refresh ? 1 : _page + 1;
+    try {
+      final res = await ref
+          .read(jmApiClientProvider)
+          .getSerialization(page: targetPage);
+      if (!mounted) return;
+      setState(() {
+        if (refresh) {
+          _items = res.items;
+        } else {
+          final existing = _items.map((e) => e.id).toSet();
+          _items = [
+            ..._items,
+            ...res.items.where((e) => !existing.contains(e.id)),
+          ];
+        }
+        _page = targetPage;
+        _hasMore = res.hasMore;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (refresh) _error = e.toString();
+        _loading = false;
+        _loadingMore = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading && _items.isEmpty) {
+      return const SingleChildScrollView(child: ComicGridSkeleton());
+    }
+    if (_error != null && _items.isEmpty) {
+      return ErrorStateView(
+        message: _error!,
+        onRetry: () => _load(refresh: true),
+      );
+    }
+    return _PagedComicGrid(
+      items: _items,
+      hasMore: _hasMore,
+      loadingMore: _loadingMore,
+      onRefresh: () => _load(refresh: true),
+      onLoadMore: () => _load(refresh: false),
+    );
+  }
+}
+
+class _WeeklyTab extends ConsumerStatefulWidget {
+  const _WeeklyTab();
+
+  @override
+  ConsumerState<_WeeklyTab> createState() => _WeeklyTabState();
+}
+
+class _WeeklyTabState extends ConsumerState<_WeeklyTab>
+    with AutomaticKeepAliveClientMixin {
+  WeekMeta? _meta;
+  String? _selectedIssueId;
+  String? _selectedTypeId;
+  List<ComicSummary> _items = const [];
+  bool _loading = true;
+  bool _loadingList = false;
+  bool _loadingMore = false;
+  int _page = 1;
+  bool _hasMore = false;
+  String? _error;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final meta = await ref.read(jmApiClientProvider).getWeekMeta();
+      if (!mounted) return;
+      final firstIssue =
+          meta.categories.isNotEmpty ? meta.categories.first.id : null;
+      final firstType = meta.types.isNotEmpty ? meta.types.first.id : 'manga';
+      setState(() {
+        _meta = meta;
+        _selectedIssueId = firstIssue;
+        _selectedTypeId = firstType;
+        _loading = false;
+      });
+      if (firstIssue != null) {
+        await _loadWeekItems(refresh: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _loadWeekItems({bool refresh = false}) async {
+    final issueId = _selectedIssueId;
+    final typeId = _selectedTypeId;
+    if (issueId == null || typeId == null) return;
+
+    if (refresh) {
+      setState(() {
+        _loadingList = true;
+        _error = null;
+        _page = 1;
+      });
+    } else {
+      if (_loadingMore || !_hasMore) return;
+      setState(() => _loadingMore = true);
+    }
+
+    final targetPage = refresh ? 1 : _page + 1;
+    try {
+      final res = await ref.read(jmApiClientProvider).getWeekFilter(
+            id: issueId,
+            type: typeId,
+            page: targetPage,
+          );
+      if (!mounted) return;
+      setState(() {
+        if (refresh) {
+          _items = res.items;
+        } else {
+          final existing = _items.map((e) => e.id).toSet();
+          _items = [
+            ..._items,
+            ...res.items.where((e) => !existing.contains(e.id)),
+          ];
+        }
+        _page = targetPage;
+        _hasMore = res.hasMore;
+        _loadingList = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (refresh) _error = e.toString();
+        _loadingList = false;
+        _loadingMore = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading) {
+      return const SingleChildScrollView(child: ComicGridSkeleton());
+    }
+    if (_error != null && _meta == null) {
+      return ErrorStateView(message: _error!, onRetry: _init);
+    }
+
+    final meta = _meta;
+    if (meta == null || meta.categories.isEmpty) {
+      return EmptyStateView(
+        icon: Icons.calendar_today_outlined,
+        title: '暂无每周必看期刊',
+        actionLabel: '刷新',
+        onAction: _init,
+      );
+    }
+
+    final theme = Theme.of(context);
+    final recentIssues = meta.categories.take(60).toList();
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: theme.colorScheme.outline)),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 220,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedIssueId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: '选择期刊',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: recentIssues
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c.id,
+                          child: Text(
+                            c.displayLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null && v != _selectedIssueId) {
+                      setState(() => _selectedIssueId = v);
+                      _loadWeekItems(refresh: true);
+                    }
+                  },
+                ),
+              ),
+              ...meta.types.map(
+                (t) => ChoiceChip(
+                  label: Text(t.title),
+                  selected: _selectedTypeId == t.id,
+                  onSelected: (_) {
+                    if (_selectedTypeId != t.id) {
+                      setState(() => _selectedTypeId = t.id);
+                      _loadWeekItems(refresh: true);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _loadingList
+              ? const SingleChildScrollView(child: ComicGridSkeleton())
+              : _error != null && _items.isEmpty
+                  ? ErrorStateView(
+                      message: _error!,
+                      onRetry: () => _loadWeekItems(refresh: true),
+                    )
+                  : _PagedComicGrid(
+                      items: _items,
+                      hasMore: _hasMore,
+                      loadingMore: _loadingMore,
+                      onRefresh: () => _loadWeekItems(refresh: true),
+                      onLoadMore: () => _loadWeekItems(refresh: false),
+                    ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RandomTab extends ConsumerStatefulWidget {
+  const _RandomTab();
+
+  @override
+  ConsumerState<_RandomTab> createState() => _RandomTabState();
+}
+
+class _RandomTabState extends ConsumerState<_RandomTab>
+    with AutomaticKeepAliveClientMixin {
+  List<ComicSummary> _items = const [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await ref.read(jmApiClientProvider).getRandomRecommend();
+      if (!mounted) return;
+      setState(() {
+        _items = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    if (_loading && _items.isEmpty) {
+      return const SingleChildScrollView(child: ComicGridSkeleton());
+    }
+    if (_error != null && _items.isEmpty) {
+      return ErrorStateView(message: _error!, onRetry: _load);
+    }
+
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: theme.colorScheme.outline)),
+          ),
+          child: Row(
+            children: [
+              Text(
+                '随机为你抽取 ${_items.length} 部作品',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _load,
+                icon: const Icon(Icons.shuffle_rounded, size: 16),
+                label: const Text('换一批'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _PagedComicGrid(
+            items: _items,
+            hasMore: false,
+            loadingMore: false,
+            onRefresh: _load,
+            onLoadMore: () {},
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PagedComicGrid extends StatelessWidget {
+  const _PagedComicGrid({
+    required this.items,
+    required this.hasMore,
+    required this.loadingMore,
+    required this.onRefresh,
+    required this.onLoadMore,
+  });
+
+  final List<ComicSummary> items;
+  final bool hasMore;
+  final bool loadingMore;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onLoadMore;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return EmptyStateView(
+        icon: Icons.auto_stories_outlined,
+        title: '暂无漫画数据',
+        actionLabel: '刷新',
+        onAction: onRefresh,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = responsiveComicColumns(constraints.maxWidth);
+        return RefreshIndicator(
+          onRefresh: onRefresh,
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.all(16),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 0.60,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final comic = items[index];
+                      return ComicCard(
+                        comic: comic,
+                        onTap: () => context.push('/album/${comic.id}'),
+                      );
+                    },
+                    childCount: items.length,
+                  ),
+                ),
+              ),
+              if (hasMore)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                    child: Center(
+                      child: loadingMore
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : OutlinedButton(
+                              onPressed: onLoadMore,
+                              child: const Text('加载更多'),
+                            ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
