@@ -32,6 +32,7 @@ class _IoImageByteCache implements ImageByteCache {
   }
 
   void _rememberInMem(String key, Uint8List bytes) {
+    _memCache.remove(key);
     if (_memCache.length >= _maxMemEntries) {
       _memCache.remove(_memCache.keys.first);
     }
@@ -40,8 +41,11 @@ class _IoImageByteCache implements ImageByteCache {
 
   @override
   Future<Uint8List?> read(String key) async {
-    final mem = _memCache[key];
-    if (mem != null) return mem;
+    final mem = _memCache.remove(key);
+    if (mem != null) {
+      _memCache[key] = mem;
+      return mem;
+    }
     try {
       final dir = await _ensureDir();
       final file = File(p.join(dir.path, _safeFileName(key)));

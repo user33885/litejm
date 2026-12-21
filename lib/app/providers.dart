@@ -482,6 +482,7 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
     await _byteCache.clearAll();
     _decodedPool.clear();
     _api.clearMemoryCaches();
+    await _store.clearApiSnapshots();
     if (!mounted) return;
     state = state.copyWith(chapters: const []);
     await _store.saveCachedChapters(const []);

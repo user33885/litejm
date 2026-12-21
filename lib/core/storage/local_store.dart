@@ -204,6 +204,8 @@ class LocalStore {
     }
   }
 
+  static const _maxApiSnapshots = 40;
+
   Future<void> saveApiSnapshot(String key, Object payload) async {
     try {
       await _prefs.setString(
@@ -213,6 +215,42 @@ class LocalStore {
           'payload': payload,
         }),
       );
+      await _pruneOldSnapshots();
     } catch (_) {}
+  }
+
+  Future<void> _pruneOldSnapshots() async {
+    final snapKeys = _prefs
+        .getKeys()
+        .where((k) => k.startsWith(_kApiSnapshotPrefix))
+        .toList();
+    if (snapKeys.length <= _maxApiSnapshots) return;
+
+    final entries = <({String key, int savedAtMs})>[];
+    for (final k in snapKeys) {
+      var ts = 0;
+      try {
+        final raw = _prefs.getString(k);
+        if (raw != null && raw.isNotEmpty) {
+          ts = JsonParsers.asInt(JsonParsers.asMap(jsonDecode(raw))['savedAtMs']);
+        }
+      } catch (_) {}
+      entries.add((key: k, savedAtMs: ts));
+    }
+    entries.sort((a, b) => a.savedAtMs.compareTo(b.savedAtMs));
+    final toRemove = entries.length - _maxApiSnapshots;
+    for (var i = 0; i < toRemove; i++) {
+      await _prefs.remove(entries[i].key);
+    }
+  }
+
+  Future<void> clearApiSnapshots() async {
+    final snapKeys = _prefs
+        .getKeys()
+        .where((k) => k.startsWith(_kApiSnapshotPrefix))
+        .toList();
+    for (final k in snapKeys) {
+      await _prefs.remove(k);
+    }
   }
 }

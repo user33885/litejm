@@ -25,6 +25,7 @@ Future<void> main(List<String> args) async {
 
   final upstreamClient = HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
+    ..maxConnectionsPerHost = 12
     ..autoUncompress = true;
 
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
@@ -187,7 +188,11 @@ Future<void> _handleStatic(HttpRequest request, Directory rootDir) async {
   final rel = normalized.startsWith('/') ? normalized.substring(1) : normalized;
   var file = File('${rootDir.path}${Platform.pathSeparator}$rel');
 
-  if (!file.absolute.path.startsWith(rootDir.path)) {
+  final rootPrefix = rootDir.path.endsWith(Platform.pathSeparator)
+      ? rootDir.path
+      : '${rootDir.path}${Platform.pathSeparator}';
+  if (file.absolute.path != rootDir.path &&
+      !file.absolute.path.startsWith(rootPrefix)) {
     request.response.statusCode = HttpStatus.forbidden;
     await request.response.close();
     return;

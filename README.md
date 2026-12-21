@@ -15,31 +15,36 @@
 
 ## 简介
 
-**LiteJM** 基于 Flutter / Dart 构建，采用纯客户端无服务端架构，设备端直连官方移动接口。设计目标是克制、清晰的阅读体验、零重编码实时拼图渲染、自动容灾切线，以及手机与桌面端自适应排版。
+**LiteJM** 基于 Flutter / Dart 构建，采用纯客户端无服务端架构，设备端直连官方移动接口。提供克制清晰的界面排版、零重编码 GPU 实时拼图渲染、国内直连多节点加速、应用内更新与热配置同步，以及手机与桌面端自适应布局。
 
 ## 核心特性
 
-- **发现与榜单**：推荐专题、最新更新、连载更新、每周必看、随机推荐、多维分类排行与标签索引。
+- **发现与榜单**：推荐专题、最新更新、连载更新、每周必看、随机推荐、多维分类排行与标签索引，列表与详情页支持本地快照秒开与后台静默刷新。
 - **搜索与直达**：热搜词、本地搜索历史、排序/时间筛选，支持纯数字、`JMxxxxxx` 编号或链接直达漫画详情。
-- **零重编码拼图阅读器**：优先单请求 `/comic_read`（自动兜底 `/chapter` + `/chapter_view_template`），使用 GPU Canvas (`canvas.drawImageRect`) 直接切片还原而无需重编码像素；支持条漫滚动与单页翻页、双指/双击缩放、点击翻页热区、键盘快捷键与后台预加载。
+- **零重编码拼图阅读器**：优先单请求 `/comic_read`（自动兜底 `/chapter` + `/chapter_view_template`），使用 GPU Canvas (`canvas.drawImageRect`) 直接切片还原；支持条漫滚动与单页翻页、双指/双击缩放、点击翻页热区、键盘快捷键、详情页前 3 页抢跑预热、阅读器向后预加载与预解码纹理池。
 - **书架与离线缓存**：本地精确断点续读（记录话数与页码）、官方云端收藏夹与分组管理、章节离线缓存。
 - **账号与互动**：可选登录、每日签到、作品点赞、评论浏览与回复/发表。
-- **防失联网络层**：自动拉取官方最新 API 域名（`newsvr-2025.txt`）与动态图床（`/setting`），支持并发测速自动选优、故障节点自动降级、自定义域名管理，以及 Windows 系统代理自动识别与手动 HTTP 代理配置。
-- **自适应界面与隐私保护**：窄屏底部导航与宽屏侧边导航无缝切换，内置深色/浅色主题与封面隐私模糊开关。
+- **直连加速与防失联网络层**：
+  - 默认启用 **加密 DNS (DoH)**（内置阿里 DNS / 腾讯 DNS / Cloudflare / 系统默认，保留完整 TLS SNI 校验与不可达自动回退）。
+  - **冷启动 Top-3 并发握手** + **2.2 秒对冲竞速（Hedged Requests）**：接口与图床卡顿时自动向备用节点并发抢跑并取消慢请求（非幂等 POST 严格单发）。
+  - **节点健康度持久化**：按 EMA 延迟自动排序、故障节点指数冷却，重启即优先历史最快节点；后台静默刷新 `newsvr-2025.txt`。
+  - **代理与反代支持**：支持手动配置 HTTP / SOCKS5 代理（含远程域名解析与一键连接测试）、Windows 系统代理自动识别，以及可选自定义图床反代前缀。
+- **应用内更新与热配置**：在「我的 → 更新」中支持启动自动检查开关、手动检查更新、更新公告弹窗、SHA-256 完整性校验、Android / Windows 原地覆盖升级（保留全部本地数据与登录状态），以及远程热配置与资源同步。
+- **自适应界面与隐私保护**：窄屏底部导航与宽屏侧边导航无缝切换，内置深色/浅色主题与封面隐私模糊开关（默认关闭，顶栏可随时切换）。
 
 ## 下载安装
 
 前往 [GitHub Releases](https://github.com/user33885/litejm/releases/latest) 下载最新发行版：
 
-- **Android**：下载 `LiteJM-v*-android.apk` 直接安装
+- **Android**：下载 `LiteJM-v*-android.apk`（或 `arm64` 分包）直接安装
 - **Windows (x64)**：下载 `LiteJM-v*-windows-x64-setup.exe`（安装版）或 `LiteJM-v*-windows-x64-portable.zip`（解压即用）
 
 ## 平台支持
 
 | 平台 | 状态 | 交付形式 / 说明 |
 | --- | --- | --- |
-| **Android** | 已支持 | Release APK（通用架构，内置自适应图标） |
-| **Windows (x64)** | 已支持 | 便携版 ZIP 与安装包 EXE，自动适配系统代理 |
+| **Android** | 已支持 | Release APK（通用 / arm64），内置 DoH、SOCKS5 与应用内更新安装 |
+| **Windows (x64)** | 已支持 | 便携版 ZIP 与安装包 EXE，自动适配系统代理，支持应用内更新重启 |
 | **Web（本地预览）** | 已支持 | 通过内置本地预览桥接服务在浏览器直接调试 |
 | **iOS** | 规划中 | 已预置 Runner 工程与全尺寸图标，后续补充签名与 IPA 打包 |
 | **HarmonyOS NEXT** | 规划中 | 纯 Dart 协议与 UI 已解耦，待接入 OpenHarmony Flutter SIG 适配 |
@@ -54,12 +59,14 @@ litejm/
 │   ├── core/
 │   │   ├── crypto/             # MD5 签名、AES-256-ECB 加解密、拼图切片算法
 │   │   ├── models/             # 容错 JSON 数据模型
-│   │   ├── network/            # 域名发现、并发测速、自动切线 HTTP/API 客户端
-│   │   ├── storage/            # 本地偏好存储与跨端图片/章节缓存
-│   │   └── widgets/            # 自适应主框架、封面加载器、GPU 拼图画布
-│   └── features/               # discover / category / search / detail / reader / shelf / account / settings
+│   │   ├── network/            # DoH 解析、SOCKS5 桥接、节点评分、对冲竞速、并发调度
+│   │   ├── storage/            # 本地偏好、SWR 快照与跨端图片/章节缓存
+│   │   ├── update/             # 版本检查、SHA-256 校验、热配置/热资源与平台安装器
+│   │   └── widgets/            # 自适应主框架、封面加载器、预解码池与 GPU 拼图画布
+│   └── features/               # discover / category / search / detail / reader / shelf / account / settings / update
+├── ota/                        # 更新清单示例配置 (manifest.json)
 ├── packaging/windows/          # Windows Inno Setup 安装包配置
-├── test/                       # 协议单元测试与多视口响应式组件测试
+├── test/                       # 协议、网络加速、更新引擎与多视口响应式测试
 ├── tool/                       # Web 本地预览代理服务
 └── .github/workflows/          # GitHub Actions 自动化测试与 Android / Windows 打包
 ```
@@ -109,7 +116,7 @@ dart run tool/web_preview_server.dart --port=8788
 
 ### CI 自动构建
 
-仓库内置 [.github/workflows/build.yml](.github/workflows/build.yml)，可在 GitHub Actions 手动触发 `Build Release Artifacts`，或推送 `v*` 标签自动完成测试、Android APK 与 Windows x64 安装包/便携版构建。
+仓库内置 [.github/workflows/build.yml](.github/workflows/build.yml)，可在 GitHub Actions 手动触发 `Build Release Artifacts`，或推送 `v*` 标签自动完成测试、Android APK（通用 + arm64）与 Windows x64 安装包/便携版构建。
 
 ## 路线图
 

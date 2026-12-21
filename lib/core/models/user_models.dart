@@ -323,6 +323,11 @@ class AppSettingsData {
   factory AppSettingsData.fromJson(Map<String, dynamic> json) {
     final themeStr = JsonParsers.asString(json['themePreference'], fallback: 'dark');
     final modeStr = JsonParsers.asString(json['readerMode'], fallback: 'webtoon');
+    final rawDoh = JsonParsers.asString(json['dohProvider']).trim();
+    final validDoh = const {'system', 'aliDns', 'dnsPod', 'cloudflare'}
+            .contains(rawDoh)
+        ? rawDoh
+        : 'aliDns';
     return AppSettingsData(
       themePreference: AppThemePreference.values.firstWhere(
         (e) => e.name == themeStr,
@@ -335,7 +340,7 @@ class AppSettingsData {
       ),
       preloadCount: JsonParsers.asInt(json['preloadCount'], fallback: 4).clamp(1, 8),
       proxyAddress: JsonParsers.asString(json['proxyAddress']),
-      dohProvider: JsonParsers.asString(json['dohProvider'], fallback: 'aliDns'),
+      dohProvider: validDoh,
       customImageMirror: JsonParsers.asString(json['customImageMirror']),
       preferredApiDomain: JsonParsers.asString(json['preferredApiDomain']),
       preferredImageDomain: JsonParsers.asString(json['preferredImageDomain']),

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litejm/core/crypto/jm_crypto.dart';
+import 'package:litejm/core/models/user_models.dart';
 import 'package:litejm/core/network/doh_resolver.dart';
 import 'package:litejm/core/network/domain_manager.dart';
 import 'package:litejm/core/network/image_scheduler.dart';
@@ -671,6 +672,30 @@ void main() {
         maxAge: const Duration(milliseconds: -1),
       );
       expect(expired, isNull);
+
+      await store.clearApiSnapshots();
+      expect(store.loadApiSnapshot('promote_p0'), isNull);
+
+      // Verify snapshot cap prunes oldest entries cleanly.
+      for (var i = 0; i < 45; i++) {
+        await store.saveApiSnapshot('album_$i', {'id': '$i'});
+      }
+      var remaining = 0;
+      for (var i = 0; i < 45; i++) {
+        if (store.loadApiSnapshot('album_$i') != null) remaining++;
+      }
+      expect(remaining, lessThanOrEqualTo(40));
+
+      // Verify empty/invalid dohProvider safely falls back to aliDns.
+      expect(AppSettingsData.fromJson({'dohProvider': ''}).dohProvider, 'aliDns');
+      expect(
+        AppSettingsData.fromJson({'dohProvider': 'unknown'}).dohProvider,
+        'aliDns',
+      );
+      expect(
+        AppSettingsData.fromJson({'dohProvider': 'dnsPod'}).dohProvider,
+        'dnsPod',
+      );
     });
   });
 }

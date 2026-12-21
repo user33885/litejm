@@ -259,6 +259,7 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       if (ref.read(authProvider) != null) {
         _load(refresh: true);
       }

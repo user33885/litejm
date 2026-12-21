@@ -586,7 +586,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                   ref.read(settingsProvider.notifier).setReaderMode(nextMode);
                   if (nextMode == ReaderMode.singlePage) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (_pageController.hasClients) {
+                      if (mounted && _pageController.hasClients) {
                         _pageController.jumpToPage(_currentPage);
                       }
                     });

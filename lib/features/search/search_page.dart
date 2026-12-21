@@ -40,6 +40,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _loadHotTags();
     if (widget.initialQuery != null && widget.initialQuery!.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         _submitSearch(widget.initialQuery!);
       });
     }
