@@ -185,11 +185,11 @@ void main() {
       expect(meta.types.map((e) => e.title).toList(), ['日漫', '其他']);
     });
 
-    test('AppSettingsData defaults privacyBlur to true during development', () {
+    test('AppSettingsData defaults privacyBlur to false', () {
       const defaults = AppSettingsData();
-      expect(defaults.privacyBlur, isTrue);
-      expect(AppSettingsData.fromJson(const {}).privacyBlur, isTrue);
-      expect(AppSettingsData.fromJson({'privacyBlur': false}).privacyBlur, isFalse);
+      expect(defaults.privacyBlur, isFalse);
+      expect(AppSettingsData.fromJson(const {}).privacyBlur, isFalse);
+      expect(AppSettingsData.fromJson({'privacyBlur': true}).privacyBlur, isTrue);
     });
 
     test('JmHttpClient preserves active AVS cookie against empty guest overwrite', () {
