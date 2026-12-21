@@ -23,9 +23,12 @@ class ManifestFetchResult {
 class UpdateService {
   UpdateService({
     String? proxyAddress,
+    String? dohProviderName,
     List<String>? manifestUrls,
     Dio? dio,
   })  : _manifestUrls = manifestUrls ?? AppVersionInfo.manifestUrls,
+        _proxyAddress = proxyAddress ?? '',
+        _dohProviderName = dohProviderName ?? 'system',
         _dio = dio ??
             Dio(
               BaseOptions(
@@ -36,15 +39,35 @@ class UpdateService {
               ),
             ) {
     if (dio == null) {
-      configureDioPlatformAdapter(_dio, proxyAddress: proxyAddress);
+      configureDioPlatformAdapter(
+        _dio,
+        proxyAddress: _proxyAddress,
+        dohProviderName: _dohProviderName,
+      );
     }
   }
 
   final Dio _dio;
   final List<String> _manifestUrls;
+  String _proxyAddress;
+  String _dohProviderName;
 
   void updateProxy(String proxyAddress) {
-    configureDioPlatformAdapter(_dio, proxyAddress: proxyAddress);
+    _proxyAddress = proxyAddress.trim();
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+    );
+  }
+
+  void updateDohProvider(String dohProviderName) {
+    _dohProviderName = dohProviderName.trim();
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+    );
   }
 
   Future<ManifestFetchResult> fetchManifest() async {

@@ -10,6 +10,7 @@ import 'package:litejm/app/providers.dart';
 import 'package:litejm/core/models/comic_models.dart';
 import 'package:litejm/core/models/user_models.dart';
 import 'package:litejm/core/network/domain_manager.dart';
+import 'package:litejm/core/network/image_scheduler.dart';
 import 'package:litejm/core/network/jm_api_client.dart';
 import 'package:litejm/core/network/jm_http_client.dart';
 import 'package:litejm/core/storage/cache_service.dart';
@@ -18,6 +19,7 @@ import 'package:litejm/core/update/update_installer.dart';
 import 'package:litejm/core/update/update_models.dart';
 import 'package:litejm/core/update/update_service.dart';
 import 'package:litejm/features/account/account_page.dart';
+import 'package:litejm/features/settings/settings_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -290,7 +292,10 @@ class _FakeJmApiClient extends JmApiClient {
   }
 
   @override
-  Future<ChapterRead> getChapterRead(String photoId) async {
+  Future<ChapterRead> getChapterRead(
+    String photoId, {
+    bool forceRefresh = false,
+  }) async {
     return ChapterRead(
       id: photoId,
       name: '第1话',
@@ -312,8 +317,18 @@ class _FakeJmApiClient extends JmApiClient {
   Future<Uint8List> downloadImageBytes({
     required String relativePath,
     CancelToken? cancelToken,
+    ImageLoadPriority priority = ImageLoadPriority.normal,
   }) async {
     return _tinyPng;
+  }
+
+  @override
+  Future<ConnectivityTestResult> testConnectivity() async {
+    return const ConnectivityTestResult(
+      ok: true,
+      latencyMs: 128,
+      host: 'www.cdnutc.club',
+    );
   }
 }
 
@@ -421,6 +436,31 @@ void main() {
       await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       expect(find.text('主题'), findsOneWidget);
+      final settingsScroll = find
+          .descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('测试连接'),
+        220,
+        scrollable: settingsScroll,
+      );
+      expect(find.text('网络加速'), findsOneWidget);
+      expect(find.text('阿里 DNS'), findsOneWidget);
+      expect(find.text('测试连接'), findsOneWidget);
+      await tester.ensureVisible(find.text('腾讯 DNS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('腾讯 DNS'));
+      await tester.pumpAndSettle();
+      expect(store.loadSettings().dohProvider, 'dnsPod');
+      await tester.scrollUntilVisible(
+        find.text('自定义图床反代（留空直连）'),
+        220,
+        scrollable: settingsScroll,
+      );
+      expect(find.text('自定义图床反代（留空直连）'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pageBack();
       await tester.pumpAndSettle();

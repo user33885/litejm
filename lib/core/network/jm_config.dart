@@ -73,6 +73,13 @@ class JmConfig {
     (id: 'mp', label: '按更新时间'),
   ];
 
+  static const List<({String id, String label})> dohProviderOptions = [
+    (id: 'system', label: '系统默认'),
+    (id: 'aliDns', label: '阿里 DNS'),
+    (id: 'dnsPod', label: '腾讯 DNS'),
+    (id: 'cloudflare', label: 'Cloudflare'),
+  ];
+
   static String normalizeDomain(String raw) {
     var d = raw.trim();
     d = d.replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
@@ -87,6 +94,29 @@ class JmConfig {
     if (domain.isEmpty || domain.length > 253) return false;
     return RegExp(r'^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$')
         .hasMatch(domain);
+  }
+
+  /// Validates and normalizes an optional custom image mirror prefix (e.g.
+  /// `https://img-proxy.example.com` or `https://img-proxy.example.com/jm`).
+  /// Returns `''` for empty input, normalized URL without trailing slash if
+  /// valid, or `null` if invalid.
+  static String? normalizeMirrorBaseUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final candidate =
+        trimmed.contains('://') ? trimmed : 'https://$trimmed';
+    final uri = Uri.tryParse(candidate);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      return null;
+    }
+    var path = uri.path;
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    final portPart = uri.hasPort ? ':${uri.port}' : '';
+    return '${uri.scheme}://${uri.host}$portPart$path';
   }
 
   static List<String> parseDiscoveredServerList(Map<String, dynamic> decoded) {

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/user_models.dart';
 import '../core/network/domain_manager.dart';
+import '../core/network/image_scheduler.dart';
 import '../core/network/jm_api_client.dart';
 import '../core/network/jm_http_client.dart';
 import '../core/storage/cache_service.dart';
@@ -14,6 +15,7 @@ import '../core/update/app_version.dart';
 import '../core/update/update_installer.dart';
 import '../core/update/update_models.dart';
 import '../core/update/update_service.dart';
+import '../core/widgets/decoded_image_pool.dart';
 
 final localStoreProvider = Provider<LocalStore>((ref) {
   throw UnimplementedError('localStoreProvider must be overridden at startup');
@@ -23,10 +25,19 @@ final imageByteCacheProvider = Provider<ImageByteCache>((ref) {
   return createImageByteCache();
 });
 
+final decodedImagePoolProvider = Provider<DecodedImagePool>((ref) {
+  final pool = DecodedImagePool(maxEntries: 6);
+  ref.onDispose(pool.dispose);
+  return pool;
+});
+
 final jmHttpClientProvider = Provider<JmHttpClient>((ref) {
   final store = ref.watch(localStoreProvider);
   final settings = store.loadSettings();
-  final client = JmHttpClient(proxyAddress: settings.proxyAddress);
+  final client = JmHttpClient(
+    proxyAddress: settings.proxyAddress,
+    dohProviderName: settings.dohProvider,
+  );
   final savedCookies = store.loadSessionCookies();
   if (savedCookies.isNotEmpty) {
     client.setCookies(savedCookies);
@@ -44,6 +55,11 @@ final domainManagerProvider = Provider<DomainManager>((ref) {
     customImageDomains: settings.customImageDomains,
     preferredApiDomain: settings.preferredApiDomain,
     preferredImageDomain: settings.preferredImageDomain,
+    customImageMirror: settings.customImageMirror,
+    initialHealth: store.loadNodeHealth(),
+    onHealthChanged: (healthMap) {
+      unawaited(store.saveNodeHealth(healthMap));
+    },
   );
 });
 
@@ -61,7 +77,10 @@ final updateInstallerProvider = Provider<PlatformUpdateInstaller>((ref) {
 final updateServiceProvider = Provider<UpdateService>((ref) {
   final store = ref.watch(localStoreProvider);
   final settings = store.loadSettings();
-  return UpdateService(proxyAddress: settings.proxyAddress);
+  return UpdateService(
+    proxyAddress: settings.proxyAddress,
+    dohProviderName: settings.dohProvider,
+  );
 });
 
 class SettingsNotifier extends StateNotifier<AppSettingsData> {
@@ -102,6 +121,22 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
     await update(state.copyWith(proxyAddress: trimmed));
   }
 
+  Future<void> setDohProvider(String provider) async {
+    final clean = provider.trim();
+    _httpClient.updateDohProvider(clean);
+    _updateService.updateDohProvider(clean);
+    await update(state.copyWith(dohProvider: clean));
+  }
+
+  Future<bool> setCustomImageMirror(String rawMirror) async {
+    final ok = _domainManager.setCustomImageMirror(rawMirror);
+    if (!ok) return false;
+    await update(
+      state.copyWith(customImageMirror: _domainManager.customImageMirror),
+    );
+    return true;
+  }
+
   Future<void> setAutoCheckUpdate(bool enabled) =>
       update(state.copyWith(autoCheckUpdate: enabled));
 
@@ -109,12 +144,12 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
       update(state.copyWith(ignoredUpdateVersion: version.trim()));
 
   Future<void> selectApiDomain(String domain) async {
-    _domainManager.setActiveApiDomain(domain);
+    _domainManager.setActiveApiDomain(domain, manual: true);
     await update(state.copyWith(preferredApiDomain: domain));
   }
 
   Future<void> selectImageDomain(String domain) async {
-    _domainManager.setActiveImageDomain(domain);
+    _domainManager.setActiveImageDomain(domain, manual: true);
     await update(state.copyWith(preferredImageDomain: domain));
   }
 
@@ -316,12 +351,17 @@ class OfflineCacheState {
 }
 
 class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
-  OfflineCacheNotifier(this._store, this._api, this._byteCache)
-      : super(OfflineCacheState(chapters: _store.loadCachedChapters()));
+  OfflineCacheNotifier(
+    this._store,
+    this._api,
+    this._byteCache,
+    this._decodedPool,
+  ) : super(OfflineCacheState(chapters: _store.loadCachedChapters()));
 
   final LocalStore _store;
   final JmApiClient _api;
   final ImageByteCache _byteCache;
+  final DecodedImagePool _decodedPool;
 
   bool isChapterCached(String chapterId) {
     return state.chapters.any((c) => c.chapterId == chapterId && c.isComplete);
@@ -373,6 +413,7 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
           if (bytes == null) {
             bytes = await _api.downloadImageBytes(
               relativePath: '/media/photos/${chapter.id}/$imgName',
+              priority: ImageLoadPriority.low,
             );
             await _byteCache.write(key, bytes);
           }
@@ -439,6 +480,8 @@ class OfflineCacheNotifier extends StateNotifier<OfflineCacheState> {
 
   Future<void> clearAll() async {
     await _byteCache.clearAll();
+    _decodedPool.clear();
+    _api.clearMemoryCaches();
     if (!mounted) return;
     state = state.copyWith(chapters: const []);
     await _store.saveCachedChapters(const []);
@@ -451,6 +494,7 @@ final offlineCacheProvider =
     ref.watch(localStoreProvider),
     ref.watch(jmApiClientProvider),
     ref.watch(imageByteCacheProvider),
+    ref.watch(decodedImagePoolProvider),
   );
 });
 

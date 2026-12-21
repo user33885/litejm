@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../crypto/jm_scramble.dart';
+import '../network/image_scheduler.dart';
+import 'decoded_image_pool.dart';
 
 class DescrambledPageView extends ConsumerStatefulWidget {
   const DescrambledPageView({
@@ -38,7 +40,9 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
   @override
   void initState() {
     super.initState();
-    _loadAndDecode();
+    if (!_tryHydrateFromPool()) {
+      _loadAndDecode();
+    }
   }
 
   @override
@@ -49,7 +53,11 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
         oldWidget.scrambleId != widget.scrambleId) {
       _cancelToken?.cancel();
       _disposeImage();
-      _loadAndDecode();
+      if (_tryHydrateFromPool()) {
+        setState(() {});
+      } else {
+        _loadAndDecode();
+      }
     }
   }
 
@@ -65,7 +73,29 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
     _decodedImage = null;
   }
 
+  bool _tryHydrateFromPool() {
+    final pool = ref.read(decodedImagePoolProvider);
+    final key = DecodedImagePool.buildKey(
+      widget.photoId,
+      widget.imageName,
+      widget.scrambleId,
+    );
+    final hit = pool.acquireClone(key);
+    if (hit == null) return false;
+    _disposeImage();
+    _decodedImage = hit.image;
+    _slices = hit.slices;
+    _loading = false;
+    _error = null;
+    return true;
+  }
+
   Future<void> _loadAndDecode() async {
+    if (_tryHydrateFromPool()) {
+      if (mounted) setState(() {});
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
@@ -73,6 +103,7 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
 
     final cache = ref.read(imageByteCacheProvider);
     final api = ref.read(jmApiClientProvider);
+    final pool = ref.read(decodedImagePoolProvider);
     final cacheKey = 'photo_${widget.photoId}_${widget.imageName}';
     final token = CancelToken();
     _cancelToken = token;
@@ -83,36 +114,36 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
         bytes = await api.downloadImageBytes(
           relativePath: '/media/photos/${widget.photoId}/${widget.imageName}',
           cancelToken: token,
+          priority: ImageLoadPriority.high,
         );
         await cache.write(cacheKey, bytes);
       }
       if (!mounted || token.isCancelled) return;
 
-      final codec = await ui.instantiateImageCodec(bytes);
-      final frame = await codec.getNextFrame();
-      codec.dispose();
+      final entry = await pool.decodeAndAcquireClone(
+        photoId: widget.photoId,
+        imageName: widget.imageName,
+        scrambleId: widget.scrambleId,
+        bytes: bytes,
+      );
 
       if (!mounted || token.isCancelled) {
-        frame.image.dispose();
+        entry?.image.dispose();
         return;
       }
 
-      final photoInt = int.tryParse(widget.photoId) ?? 0;
-      final stem = JmScramble.extractFilenameStem(widget.imageName);
-      final numSlices = JmScramble.getScrambleNum(
-        scrambleId: widget.scrambleId,
-        photoId: photoInt,
-        filenameWithoutExt: stem,
-      );
-      final slices = JmScramble.computeSliceMappings(
-        imageHeight: frame.image.height,
-        numSlices: numSlices,
-      );
+      if (entry == null) {
+        setState(() {
+          _loading = false;
+          _error = '第 ${widget.pageIndex + 1} 页解码失败';
+        });
+        return;
+      }
 
       _disposeImage();
       setState(() {
-        _decodedImage = frame.image;
-        _slices = slices;
+        _decodedImage = entry.image;
+        _slices = entry.slices;
         _loading = false;
       });
     } catch (_) {
@@ -249,7 +280,9 @@ class _DescrambledImagePainter extends CustomPainter {
         s.height.toDouble(),
       );
       final dstTop = s.dstTop * scaleY;
-      final dstBottom = (s.dstTop + s.height) * scaleY;
+      final isLastSlice = s.dstTop + s.height >= image.height;
+      final dstBottom =
+          (s.dstTop + s.height) * scaleY + (isLastSlice ? 0.0 : 0.5);
       final dstRect = Rect.fromLTRB(
         0,
         dstTop,

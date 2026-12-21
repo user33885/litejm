@@ -8,7 +8,9 @@ import '../crypto/jm_crypto.dart';
 import '../models/comic_models.dart';
 import '../models/json_parsers.dart';
 import '../models/user_models.dart';
+import '../storage/cache_service.dart';
 import 'domain_manager.dart';
+import 'image_scheduler.dart';
 import 'jm_config.dart';
 import 'jm_http_client.dart';
 
@@ -28,17 +30,51 @@ class JmApiException implements Exception {
       'JmApiException($message${statusCode != null ? ", status=$statusCode" : ""}${endpoint != null ? ", endpoint=$endpoint" : ""})';
 }
 
+class ConnectivityTestResult {
+  const ConnectivityTestResult({
+    required this.ok,
+    required this.latencyMs,
+    required this.host,
+    this.error,
+  });
+
+  final bool ok;
+  final int latencyMs;
+  final String host;
+  final String? error;
+}
+
+class _CachedChapterEntry {
+  const _CachedChapterEntry({
+    required this.chapter,
+    required this.cachedAtMs,
+  });
+
+  final ChapterRead chapter;
+  final int cachedAtMs;
+}
+
 class JmApiClient {
   JmApiClient({
     required this.httpClient,
     required this.domainManager,
-  });
+    ImageLoadScheduler? imageScheduler,
+    this.hedgeDelay = const Duration(milliseconds: 2200),
+  }) : imageScheduler = imageScheduler ?? ImageLoadScheduler(maxConcurrent: 6);
 
   final JmHttpClient httpClient;
   final DomainManager domainManager;
+  final ImageLoadScheduler imageScheduler;
+  final Duration hedgeDelay;
 
   Completer<void>? _initCompleter;
   bool _initialized = false;
+
+  final Map<String, _CachedChapterEntry> _chapterReadCache = {};
+  final Set<String> _prefetchingChapterIds = {};
+
+  static const _chapterCacheTtlMs = 10 * 60 * 1000;
+  static const _chapterCacheMaxEntries = 30;
 
   static const _alreadyCheckedKeywords = [
     '今天已經簽到過了',
@@ -52,6 +88,10 @@ class JmApiClient {
   ];
 
   bool get isInitialized => _initialized;
+
+  void clearMemoryCaches() {
+    _chapterReadCache.clear();
+  }
 
   Future<void> ensureInitialized({bool forceRefresh = false}) {
     if (_initialized && !forceRefresh) return Future.value();
@@ -67,24 +107,53 @@ class JmApiClient {
 
   Future<void> _runInitialization(Completer<void> completer) async {
     try {
-      await domainManager.discoverApiDomains();
-      var handshakeOk = false;
-      for (final domain in domainManager.allApiDomains) {
-        try {
-          await fetchSetting(overrideDomain: domain);
-          domainManager.setActiveApiDomain(domain);
-          handshakeOk = true;
-          break;
-        } catch (_) {
-          continue;
+      // Refresh remote server list asynchronously without blocking cold start.
+      final discoverFuture = domainManager
+          .discoverApiDomains()
+          .catchError((_) => const <String>[]);
+
+      final initialDomains = domainManager.allApiDomains;
+      final topCandidates = initialDomains.take(3).toList();
+      final tried = <String>{...topCandidates};
+
+      var handshakeOk = await _raceStartupHandshake(topCandidates);
+
+      if (!handshakeOk) {
+        await discoverFuture.timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => const <String>[],
+        );
+        final remaining = domainManager.allApiDomains
+            .where((d) => tried.add(d))
+            .toList();
+        if (remaining.isNotEmpty) {
+          handshakeOk = await _raceStartupHandshake(remaining.take(3).toList());
+          if (!handshakeOk) {
+            for (final domain in remaining.skip(3)) {
+              final sw = Stopwatch()..start();
+              try {
+                await fetchSetting(overrideDomain: domain);
+                sw.stop();
+                domainManager.recordApiSuccess(domain, sw.elapsedMilliseconds);
+                domainManager.setActiveApiDomain(domain);
+                handshakeOk = true;
+                break;
+              } catch (_) {
+                sw.stop();
+                domainManager.recordApiFailure(domain);
+              }
+            }
+          }
         }
       }
+
       if (!handshakeOk) {
         throw const JmApiException(
           '无法连接接口，请检查网络或切换线路',
           endpoint: '/setting',
         );
       }
+
       _initialized = true;
       if (!completer.isCompleted) {
         completer.complete();
@@ -97,7 +166,91 @@ class JmApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> fetchSetting({String? overrideDomain}) async {
+  Future<bool> _raceStartupHandshake(List<String> candidates) async {
+    if (candidates.isEmpty) return false;
+    final completer = Completer<bool>();
+    final tokens = <String, CancelToken>{
+      for (final d in candidates) d: CancelToken(),
+    };
+    var remaining = candidates.length;
+
+    for (final domain in candidates) {
+      final token = tokens[domain]!;
+      () async {
+        final sw = Stopwatch()..start();
+        try {
+          await fetchSetting(overrideDomain: domain, cancelToken: token);
+          sw.stop();
+          domainManager.recordApiSuccess(domain, sw.elapsedMilliseconds);
+          domainManager.setActiveApiDomain(domain);
+          for (final entry in tokens.entries) {
+            if (entry.key != domain && !entry.value.isCancelled) {
+              entry.value.cancel('startup_winner');
+            }
+          }
+          if (!completer.isCompleted) {
+            completer.complete(true);
+          }
+        } catch (e) {
+          sw.stop();
+          final cancelledByWinner =
+              token.isCancelled || (e is DioException && e.type == DioExceptionType.cancel);
+          if (!cancelledByWinner) {
+            domainManager.recordApiFailure(domain);
+          }
+          remaining--;
+          if (remaining == 0 && !completer.isCompleted) {
+            completer.complete(false);
+          }
+        }
+      }();
+    }
+
+    return completer.future;
+  }
+
+  Future<ConnectivityTestResult> testConnectivity() async {
+    final candidates = domainManager.allApiDomains.take(2).toList();
+    if (candidates.isEmpty) {
+      return const ConnectivityTestResult(
+        ok: false,
+        latencyMs: 0,
+        host: '',
+        error: '无可用线路',
+      );
+    }
+
+    Object? lastErr;
+    for (final host in candidates) {
+      final sw = Stopwatch()..start();
+      try {
+        await fetchSetting(overrideDomain: host)
+            .timeout(const Duration(seconds: 7));
+        sw.stop();
+        domainManager.recordApiSuccess(host, sw.elapsedMilliseconds);
+        return ConnectivityTestResult(
+          ok: true,
+          latencyMs: sw.elapsedMilliseconds,
+          host: host,
+        );
+      } catch (e) {
+        sw.stop();
+        lastErr = e;
+      }
+    }
+
+    return ConnectivityTestResult(
+      ok: false,
+      latencyMs: 0,
+      host: candidates.first,
+      error: lastErr?.toString().split('\n').first ?? '连接失败',
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchSetting({
+    String? overrideDomain,
+    CancelToken? cancelToken,
+  }) async {
     final domain = overrideDomain ?? domainManager.activeApiDomain;
     final ts = _unixTs();
     final auth = JmCrypto.buildTokenHeaders(
@@ -111,6 +264,7 @@ class JmApiClient {
         'token': auth.token,
         'tokenparam': auth.tokenParam,
       },
+      cancelToken: cancelToken,
     );
     final decoded = _unwrapEncryptedResponse(resp, ts, '/setting');
     final map = JsonParsers.asMap(decoded);
@@ -344,40 +498,123 @@ class JmApiClient {
     return detail;
   }
 
-  Future<ChapterRead> getChapterRead(String photoId) async {
+  Future<ChapterRead> getChapterRead(
+    String photoId, {
+    bool forceRefresh = false,
+  }) async {
     final cleanId = JmConfig.tryParseJmId(photoId) ?? photoId.trim();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!forceRefresh) {
+      final hit = _chapterReadCache[cleanId];
+      if (hit != null && now - hit.cachedAtMs < _chapterCacheTtlMs) {
+        return hit.chapter;
+      }
+    }
+
+    ChapterRead? chapter;
     try {
       final decoded = await _requestEncrypted(
         '/comic_read',
         query: {'id': cleanId},
       );
       final map = JsonParsers.asMap(decoded);
-      final chapter = ChapterRead.fromComicReadJson(map);
-      if (chapter.images.isNotEmpty) {
-        return chapter;
+      final parsed = ChapterRead.fromComicReadJson(map);
+      if (parsed.images.isNotEmpty) {
+        chapter = parsed;
       }
     } catch (_) {}
 
-    final chapterDecoded = await _requestEncrypted(
-      '/chapter',
-      query: {'id': cleanId},
-    );
-    final map = JsonParsers.asMap(chapterDecoded);
-    final images = JsonParsers.asStringList(map['images']);
-    final scrambleId = await _fetchScrambleIdFallback(cleanId);
-    final series = AlbumEpisode.dedupeById(
-      JsonParsers.asList(map['series'])
-          .map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e))),
-    );
+    if (chapter == null) {
+      final chapterDecoded = await _requestEncrypted(
+        '/chapter',
+        query: {'id': cleanId},
+      );
+      final map = JsonParsers.asMap(chapterDecoded);
+      final images = JsonParsers.asStringList(map['images']);
+      final scrambleId = await _fetchScrambleIdFallback(cleanId);
+      final series = AlbumEpisode.dedupeById(
+        JsonParsers.asList(map['series'])
+            .map((e) => AlbumEpisode.fromJson(JsonParsers.asMap(e))),
+      );
 
-    return ChapterRead(
-      id: JsonParsers.asString(map['id'], fallback: cleanId),
-      name: JsonParsers.stripHtml(JsonParsers.asString(map['name'])),
-      images: images,
-      scrambleId: scrambleId,
-      seriesId: JsonParsers.asString(map['series_id'], fallback: '0'),
-      series: series,
-    );
+      chapter = ChapterRead(
+        id: JsonParsers.asString(map['id'], fallback: cleanId),
+        name: JsonParsers.stripHtml(JsonParsers.asString(map['name'])),
+        images: images,
+        scrambleId: scrambleId,
+        seriesId: JsonParsers.asString(map['series_id'], fallback: '0'),
+        series: series,
+      );
+    }
+
+    if (chapter.images.isNotEmpty) {
+      if (_chapterReadCache.length >= _chapterCacheMaxEntries) {
+        _chapterReadCache.remove(_chapterReadCache.keys.first);
+      }
+      _chapterReadCache[cleanId] = _CachedChapterEntry(
+        chapter: chapter,
+        cachedAtMs: now,
+      );
+    }
+    return chapter;
+  }
+
+  /// Warms chapter metadata and the first [pageCount] pages in the background
+  /// so tapping "开始阅读" enters the reader without waiting for network I/O.
+  Future<void> prefetchChapterHeadStart(
+    String photoId, {
+    required ImageByteCache byteCache,
+    int startPage = 0,
+    int pageCount = 3,
+    Future<void> Function(
+      Uint8List bytes,
+      String photoId,
+      String imageName,
+      int scrambleId,
+    )? onPageBytesReady,
+  }) async {
+    final cleanId = JmConfig.tryParseJmId(photoId) ?? photoId.trim();
+    if (cleanId.isEmpty || !_prefetchingChapterIds.add(cleanId)) return;
+
+    try {
+      final chapter = await getChapterRead(cleanId);
+      if (chapter.images.isEmpty) return;
+
+      final begin = startPage.clamp(0, chapter.images.length - 1);
+      final end = (begin + pageCount - 1).clamp(begin, chapter.images.length - 1);
+      final tasks = <Future<void>>[];
+
+      for (var idx = begin; idx <= end; idx++) {
+        final imageName = chapter.images[idx];
+        final isWarmDecodeTarget = idx < begin + 2;
+        tasks.add(() async {
+          try {
+            final cacheKey = 'photo_${chapter.id}_$imageName';
+            var bytes = await byteCache.read(cacheKey);
+            if (bytes == null) {
+              bytes = await downloadImageBytes(
+                relativePath: '/media/photos/${chapter.id}/$imageName',
+                priority: ImageLoadPriority.low,
+              );
+              await byteCache.write(cacheKey, bytes);
+            }
+            if (isWarmDecodeTarget && onPageBytesReady != null) {
+              await onPageBytesReady(
+                bytes,
+                chapter.id,
+                imageName,
+                chapter.scrambleId,
+              );
+            }
+          } catch (_) {}
+        }());
+      }
+
+      await Future.wait(tasks);
+    } catch (_) {
+    } finally {
+      _prefetchingChapterIds.remove(cleanId);
+    }
   }
 
   Future<int> _fetchScrambleIdFallback(String photoId) async {
@@ -504,6 +741,7 @@ class JmApiClient {
     } catch (_) {
     } finally {
       httpClient.clearCookies();
+      clearMemoryCaches();
       _initialized = false;
       _initCompleter = null;
     }
@@ -664,48 +902,97 @@ class JmApiClient {
   Future<Uint8List> downloadImageBytes({
     required String relativePath,
     CancelToken? cancelToken,
-  }) async {
+    ImageLoadPriority priority = ImageLoadPriority.normal,
+  }) {
     final normalizedPath =
         relativePath.startsWith('/') ? relativePath : '/$relativePath';
-    final domains = domainManager.allImageDomains;
-    Object? lastError;
 
-    for (final host in domains) {
-      final url = 'https://$host$normalizedPath';
+    return imageScheduler.schedule<Uint8List>(
+      dedupeKey: normalizedPath,
+      priority: priority,
+      cancelToken: cancelToken,
+      work: (sharedToken) =>
+          _downloadImageWithMirrorAndHedging(normalizedPath, sharedToken),
+    );
+  }
+
+  Future<Uint8List> _downloadImageWithMirrorAndHedging(
+    String normalizedPath,
+    CancelToken cancelToken,
+  ) async {
+    final headers = <String, String>{
+      'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      'X-Requested-With': 'com.JMComic3.app',
+      'Referer': 'https://${domainManager.activeApiDomain}',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+    };
+
+    final customMirror = domainManager.customImageMirror;
+    if (customMirror.isNotEmpty) {
       try {
-        final resp = await httpClient.getBytes(
-          url,
-          headers: {
-            'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-            'X-Requested-With': 'com.JMComic3.app',
-            'Referer': 'https://${domainManager.activeApiDomain}',
-            'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
-          },
-          cancelToken: cancelToken,
-        );
+        final resp = await httpClient
+            .getBytes(
+              '$customMirror$normalizedPath',
+              headers: headers,
+              cancelToken: cancelToken,
+            )
+            .timeout(const Duration(seconds: 6));
         if (resp.statusCode == 200 &&
             resp.data != null &&
             resp.data!.length > 64) {
-          domainManager.setActiveImageDomain(host);
           return resp.data!;
         }
-        lastError = JmApiException(
-          '图片加载失败 (HTTP ${resp.statusCode})',
-          statusCode: resp.statusCode,
-          endpoint: normalizedPath,
-        );
-        domainManager.demoteImageDomain(host);
       } catch (e) {
         if (e is DioException && e.type == DioExceptionType.cancel) {
           rethrow;
         }
-        lastError = e;
-        domainManager.demoteImageDomain(host);
+        // Automatically fall through to official CDNs if custom mirror fails.
       }
     }
 
-    throw lastError ??
-        JmApiException('所有图床节点加载失败', endpoint: normalizedPath);
+    final domains = domainManager.allImageDomains;
+    if (domains.isEmpty) {
+      throw JmApiException('无可用图床节点', endpoint: normalizedPath);
+    }
+
+    return _executeHedgedCandidates<Uint8List>(
+      candidates: domains,
+      externalCancel: cancelToken,
+      attempt: (host, token) async {
+        final sw = Stopwatch()..start();
+        try {
+          final resp = await httpClient.getBytes(
+            'https://$host$normalizedPath',
+            headers: headers,
+            cancelToken: token,
+          );
+          sw.stop();
+          if (resp.statusCode == 200 &&
+              resp.data != null &&
+              resp.data!.length > 64) {
+            domainManager.recordImageSuccess(host, sw.elapsedMilliseconds);
+            return resp.data!;
+          }
+          domainManager.recordImageFailure(host);
+          throw JmApiException(
+            '图片加载失败 (HTTP ${resp.statusCode})',
+            statusCode: resp.statusCode,
+            endpoint: normalizedPath,
+          );
+        } catch (e) {
+          sw.stop();
+          if (e is DioException && e.type == DioExceptionType.cancel) {
+            rethrow;
+          }
+          if (e is! JmApiException) {
+            domainManager.recordImageFailure(host);
+          }
+          rethrow;
+        }
+      },
+      fallbackError: () =>
+          JmApiException('所有图床节点加载失败', endpoint: normalizedPath),
+    );
   }
 
   Future<dynamic> _requestEncrypted(
@@ -713,13 +1000,13 @@ class JmApiClient {
     bool isPost = false,
     Map<String, dynamic>? query,
     Map<String, dynamic>? formData,
+    CancelToken? cancelToken,
   }) async {
     await ensureInitialized();
     final domains = domainManager.allApiDomains;
-    Object? lastError;
 
-    for (var i = 0; i < domains.length; i++) {
-      final domain = domains[i];
+    Future<dynamic> runSingleHost(String domain, CancelToken? token) async {
+      final sw = Stopwatch()..start();
       final ts = _unixTs();
       final auth = JmCrypto.buildTokenHeaders(
         ts,
@@ -735,38 +1022,248 @@ class JmApiClient {
                 'https://$domain$path',
                 formData: formData,
                 headers: headers,
+                cancelToken: token,
               )
             : await httpClient.getText(
                 'https://$domain$path',
                 queryParameters: query,
                 headers: headers,
+                cancelToken: token,
               );
+        sw.stop();
 
         if (resp.statusCode == 401) {
-          throw const JmApiException(
-            '请先登录',
-            statusCode: 401,
-          );
+          throw const JmApiException('请先登录', statusCode: 401);
         }
 
         final decoded = _unwrapEncryptedResponse(resp, ts, path);
-        domainManager.setActiveApiDomain(domain);
+        domainManager.recordApiSuccess(domain, sw.elapsedMilliseconds);
         return decoded;
       } on JmApiException catch (e) {
+        sw.stop();
         if (e.statusCode == 401) rethrow;
-        lastError = e;
-        domainManager.demoteApiDomain(domain);
+        domainManager.recordApiFailure(domain);
+        rethrow;
       } catch (e) {
-        lastError = e;
-        domainManager.demoteApiDomain(domain);
+        sw.stop();
+        if (e is DioException && e.type == DioExceptionType.cancel) {
+          rethrow;
+        }
+        domainManager.recordApiFailure(domain);
+        rethrow;
       }
     }
 
-    if (lastError is JmApiException) throw lastError;
-    throw JmApiException(
-      '请求失败：$lastError',
-      endpoint: path,
-    );
+    // Never hedge non-idempotent POST requests (login, comment, favorite, like, check-in).
+    if (isPost) {
+      Object? lastError;
+      for (final domain in domains) {
+        try {
+          return await runSingleHost(domain, cancelToken);
+        } on JmApiException catch (e) {
+          if (e.statusCode == 401) rethrow;
+          lastError = e;
+        } catch (e) {
+          if (e is DioException && e.type == DioExceptionType.cancel) rethrow;
+          lastError = e;
+        }
+      }
+      if (lastError is JmApiException) throw lastError;
+      throw JmApiException('请求失败：$lastError', endpoint: path);
+    }
+
+    try {
+      return await _executeHedgedCandidates<dynamic>(
+        candidates: domains,
+        externalCancel: cancelToken,
+        attempt: (domain, token) => runSingleHost(domain, token),
+        fallbackError: () => JmApiException('请求失败', endpoint: path),
+      );
+    } on JmApiException {
+      rethrow;
+    } catch (e) {
+      if (e is DioException && e.type == DioExceptionType.cancel) rethrow;
+      throw JmApiException('请求失败：$e', endpoint: path);
+    }
+  }
+
+  /// Races the top two candidates with a delayed hedge ([hedgeDelay]),
+  /// canceling the losing request as soon as a valid result arrives, and falls
+  /// back sequentially through any remaining tail candidates if both fail.
+  Future<T> _executeHedgedCandidates<T>({
+    required List<String> candidates,
+    required Future<T> Function(String host, CancelToken token) attempt,
+    required Exception Function() fallbackError,
+    CancelToken? externalCancel,
+  }) async {
+    if (candidates.isEmpty) throw fallbackError();
+    if (externalCancel?.isCancelled ?? false) {
+      throw DioException.requestCancelled(
+        requestOptions: RequestOptions(path: candidates.first),
+        reason: externalCancel?.cancelError?.error,
+      );
+    }
+
+    Object? lastError;
+
+    if (candidates.length >= 2) {
+      try {
+        return await _raceHedgedPair<T>(
+          primary: candidates[0],
+          secondary: candidates[1],
+          attempt: attempt,
+          externalCancel: externalCancel,
+        );
+      } on JmApiException catch (e) {
+        if (e.statusCode == 401) rethrow;
+        lastError = e;
+      } catch (e) {
+        if (e is DioException &&
+            e.type == DioExceptionType.cancel &&
+            (externalCancel?.isCancelled ?? false)) {
+          rethrow;
+        }
+        lastError = e;
+      }
+    } else {
+      final token = CancelToken();
+      externalCancel?.whenCancel.then((err) {
+        if (!token.isCancelled) token.cancel(err.error);
+      });
+      try {
+        return await attempt(candidates[0], token);
+      } catch (e) {
+        rethrow;
+      }
+    }
+
+    for (final host in candidates.skip(2)) {
+      if (externalCancel?.isCancelled ?? false) {
+        throw DioException.requestCancelled(
+          requestOptions: RequestOptions(path: host),
+          reason: externalCancel?.cancelError?.error,
+        );
+      }
+      final token = CancelToken();
+      externalCancel?.whenCancel.then((err) {
+        if (!token.isCancelled) token.cancel(err.error);
+      });
+      try {
+        return await attempt(host, token);
+      } on JmApiException catch (e) {
+        if (e.statusCode == 401) rethrow;
+        lastError = e;
+      } catch (e) {
+        if (e is DioException &&
+            e.type == DioExceptionType.cancel &&
+            (externalCancel?.isCancelled ?? false)) {
+          rethrow;
+        }
+        lastError = e;
+      }
+    }
+
+    if (lastError != null) throw lastError;
+    throw fallbackError();
+  }
+
+  Future<T> _raceHedgedPair<T>({
+    required String primary,
+    required String secondary,
+    required Future<T> Function(String host, CancelToken token) attempt,
+    CancelToken? externalCancel,
+  }) {
+    final completer = Completer<T>();
+    final primaryToken = CancelToken();
+    final secondaryToken = CancelToken();
+    Timer? hedgeTimer;
+    var secondaryStarted = false;
+    var finishedCount = 0;
+    Object? lastErr;
+    StackTrace? lastSt;
+
+    if (externalCancel != null) {
+      externalCancel.whenCancel.then((err) {
+        hedgeTimer?.cancel();
+        if (!primaryToken.isCancelled) primaryToken.cancel(err.error);
+        if (!secondaryToken.isCancelled) secondaryToken.cancel(err.error);
+        if (!completer.isCompleted) {
+          completer.completeError(err);
+        }
+      });
+    }
+
+    late void Function() startSecondary;
+
+    void launch(
+      String host,
+      CancelToken myToken,
+      CancelToken otherToken, {
+      required bool isPrimary,
+    }) {
+      () async {
+        try {
+          final value = await attempt(host, myToken);
+          hedgeTimer?.cancel();
+          if (!otherToken.isCancelled) {
+            otherToken.cancel('hedged_winner');
+          }
+          if (!completer.isCompleted) {
+            completer.complete(value);
+          }
+        } catch (e, st) {
+          final externallyCancelled = externalCancel?.isCancelled ?? false;
+          final cancelledInternally = myToken.isCancelled && !externallyCancelled;
+
+          if (e is JmApiException && e.statusCode == 401) {
+            hedgeTimer?.cancel();
+            if (!otherToken.isCancelled) otherToken.cancel('auth_401');
+            if (!completer.isCompleted) {
+              completer.completeError(e, st);
+            }
+            return;
+          }
+
+          if (externallyCancelled) {
+            if (!completer.isCompleted) {
+              completer.completeError(e, st);
+            }
+            return;
+          }
+
+          if (!cancelledInternally) {
+            lastErr = e;
+            lastSt = st;
+          }
+          finishedCount++;
+
+          if (isPrimary && !secondaryStarted && !completer.isCompleted) {
+            hedgeTimer?.cancel();
+            startSecondary();
+          } else if (finishedCount >= (secondaryStarted ? 2 : 1) &&
+              !completer.isCompleted) {
+            hedgeTimer?.cancel();
+            completer.completeError(lastErr ?? e, lastSt ?? st);
+          }
+        }
+      }();
+    }
+
+    startSecondary = () {
+      if (secondaryStarted ||
+          completer.isCompleted ||
+          secondaryToken.isCancelled ||
+          (externalCancel?.isCancelled ?? false)) {
+        return;
+      }
+      secondaryStarted = true;
+      launch(secondary, secondaryToken, primaryToken, isPrimary: false);
+    };
+
+    hedgeTimer = Timer(hedgeDelay, startSecondary);
+    launch(primary, primaryToken, secondaryToken, isPrimary: true);
+
+    return completer.future;
   }
 
   dynamic _unwrapEncryptedResponse(

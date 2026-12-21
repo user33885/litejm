@@ -23,8 +23,9 @@ class JmHttpResponse<T> {
 class JmHttpClient {
   JmHttpClient({
     String? proxyAddress,
-    Duration connectTimeout = const Duration(seconds: 12),
-    Duration receiveTimeout = const Duration(seconds: 18),
+    String? dohProviderName,
+    Duration connectTimeout = const Duration(seconds: 6),
+    Duration receiveTimeout = const Duration(seconds: 14),
   }) : _dio = Dio(
           BaseOptions(
             connectTimeout: connectTimeout,
@@ -34,14 +35,21 @@ class JmHttpClient {
           ),
         ) {
     _proxyAddress = proxyAddress ?? '';
-    configureDioPlatformAdapter(_dio, proxyAddress: _proxyAddress);
+    _dohProviderName = dohProviderName ?? 'system';
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+    );
   }
 
   final Dio _dio;
   String _proxyAddress = '';
+  String _dohProviderName = 'system';
   final Map<String, String> _cookieJar = {};
 
   String get proxyAddress => _proxyAddress;
+  String get dohProviderName => _dohProviderName;
   Map<String, String> get cookies => Map.unmodifiable(_cookieJar);
 
   String get cookieHeader =>
@@ -49,7 +57,20 @@ class JmHttpClient {
 
   void updateProxy(String proxyAddress) {
     _proxyAddress = proxyAddress.trim();
-    configureDioPlatformAdapter(_dio, proxyAddress: _proxyAddress);
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+    );
+  }
+
+  void updateDohProvider(String dohProviderName) {
+    _dohProviderName = dohProviderName.trim();
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+    );
   }
 
   void setCookies(Map<String, String> newCookies) {

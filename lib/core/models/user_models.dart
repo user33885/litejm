@@ -262,8 +262,10 @@ class AppSettingsData {
     this.themePreference = AppThemePreference.dark,
     this.privacyBlur = false,
     this.readerMode = ReaderMode.webtoon,
-    this.preloadCount = 3,
+    this.preloadCount = 4,
     this.proxyAddress = '',
+    this.dohProvider = 'aliDns',
+    this.customImageMirror = '',
     this.preferredApiDomain = '',
     this.preferredImageDomain = '',
     this.customApiDomains = const [],
@@ -277,6 +279,8 @@ class AppSettingsData {
   final ReaderMode readerMode;
   final int preloadCount;
   final String proxyAddress;
+  final String dohProvider;
+  final String customImageMirror;
   final String preferredApiDomain;
   final String preferredImageDomain;
   final List<String> customApiDomains;
@@ -290,6 +294,8 @@ class AppSettingsData {
     ReaderMode? readerMode,
     int? preloadCount,
     String? proxyAddress,
+    String? dohProvider,
+    String? customImageMirror,
     String? preferredApiDomain,
     String? preferredImageDomain,
     List<String>? customApiDomains,
@@ -303,6 +309,8 @@ class AppSettingsData {
       readerMode: readerMode ?? this.readerMode,
       preloadCount: preloadCount ?? this.preloadCount,
       proxyAddress: proxyAddress ?? this.proxyAddress,
+      dohProvider: dohProvider ?? this.dohProvider,
+      customImageMirror: customImageMirror ?? this.customImageMirror,
       preferredApiDomain: preferredApiDomain ?? this.preferredApiDomain,
       preferredImageDomain: preferredImageDomain ?? this.preferredImageDomain,
       customApiDomains: customApiDomains ?? this.customApiDomains,
@@ -325,8 +333,10 @@ class AppSettingsData {
         (e) => e.name == modeStr,
         orElse: () => ReaderMode.webtoon,
       ),
-      preloadCount: JsonParsers.asInt(json['preloadCount'], fallback: 3).clamp(1, 8),
+      preloadCount: JsonParsers.asInt(json['preloadCount'], fallback: 4).clamp(1, 8),
       proxyAddress: JsonParsers.asString(json['proxyAddress']),
+      dohProvider: JsonParsers.asString(json['dohProvider'], fallback: 'aliDns'),
+      customImageMirror: JsonParsers.asString(json['customImageMirror']),
       preferredApiDomain: JsonParsers.asString(json['preferredApiDomain']),
       preferredImageDomain: JsonParsers.asString(json['preferredImageDomain']),
       customApiDomains: JsonParsers.asStringList(json['customApiDomains']),
@@ -343,6 +353,8 @@ class AppSettingsData {
         'readerMode': readerMode.name,
         'preloadCount': preloadCount,
         'proxyAddress': proxyAddress,
+        'dohProvider': dohProvider,
+        'customImageMirror': customImageMirror,
         'preferredApiDomain': preferredApiDomain,
         'preferredImageDomain': preferredImageDomain,
         'customApiDomains': customApiDomains,

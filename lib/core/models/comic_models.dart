@@ -96,6 +96,12 @@ class AlbumEpisode {
       name: JsonParsers.stripHtml(JsonParsers.asString(json['name'])),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'name': name,
+      };
 }
 
 class AlbumDetail {
@@ -211,11 +217,33 @@ class AlbumDetail {
       seriesId: JsonParsers.asString(json['series_id'], fallback: '0'),
       episodes: episodes,
       relatedList: related,
-      pubDate: JsonParsers.formatUnixDate(json['addtime']),
+      pubDate: JsonParsers.asString(json['pub_date']).isNotEmpty
+          ? JsonParsers.asString(json['pub_date'])
+          : JsonParsers.formatUnixDate(json['addtime']),
       liked: JsonParsers.asBool(json['liked']),
       isFavorite: JsonParsers.asBool(json['is_favorite']),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'author': authors,
+        'description': description,
+        'total_views': views,
+        'likes': likes,
+        'total_photos': totalPhotos,
+        'comment_total': commentTotal,
+        'tags': tags,
+        'works': works,
+        'actors': actors,
+        'series_id': seriesId,
+        'series': episodes.map((e) => e.toJson()).toList(),
+        'related_list': relatedList.map((e) => e.toJson()).toList(),
+        'pub_date': pubDate,
+        'liked': liked,
+        'is_favorite': isFavorite,
+      };
 }
 
 class ChapterRead {
@@ -289,6 +317,15 @@ class PromoteSection {
       content: items,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'slug': slug,
+        'type': type,
+        'filter_val': filterVal,
+        'content': content.map((e) => e.toJson()).toList(),
+      };
 }
 
 class CategoryItem {

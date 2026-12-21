@@ -6,8 +6,13 @@ import 'jm_http_adapter_web.dart'
 void configureDioPlatformAdapter(
   Dio dio, {
   String? proxyAddress,
+  String? dohProviderName,
 }) {
-  impl.configureDioPlatformAdapter(dio, proxyAddress: proxyAddress);
+  impl.configureDioPlatformAdapter(
+    dio,
+    proxyAddress: proxyAddress,
+    dohProviderName: dohProviderName,
+  );
 }
 
 bool shouldUseWebLocalProxy() => impl.shouldUseWebLocalProxy();

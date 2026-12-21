@@ -20,6 +20,8 @@ class LocalStore {
   static const _kHotConfig = 'litejm_hot_config_v1';
   static const _kHotAssetHashes = 'litejm_hot_asset_hashes_v1';
   static const _kDismissedNoticeId = 'litejm_dismissed_notice_v1';
+  static const _kNodeHealth = 'litejm_node_health_v1';
+  static const _kApiSnapshotPrefix = 'litejm_snap_v1_';
 
   static Future<LocalStore> create() async {
     final prefs = await SharedPreferences.getInstance();
@@ -166,5 +168,51 @@ class LocalStore {
 
   Future<void> saveDismissedNoticeId(String noticeId) async {
     await _prefs.setString(_kDismissedNoticeId, noticeId);
+  }
+
+  Map<String, dynamic> loadNodeHealth() {
+    final raw = _prefs.getString(_kNodeHealth);
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      return JsonParsers.asMap(jsonDecode(raw));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> saveNodeHealth(Map<String, dynamic> healthMap) async {
+    await _prefs.setString(_kNodeHealth, jsonEncode(healthMap));
+  }
+
+  Map<String, dynamic>? loadApiSnapshot(
+    String key, {
+    Duration maxAge = const Duration(hours: 12),
+  }) {
+    final raw = _prefs.getString('$_kApiSnapshotPrefix$key');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = JsonParsers.asMap(jsonDecode(raw));
+      final savedAtMs = JsonParsers.asInt(decoded['savedAtMs']);
+      if (savedAtMs > 0 &&
+          DateTime.now().millisecondsSinceEpoch - savedAtMs >
+              maxAge.inMilliseconds) {
+        return null;
+      }
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveApiSnapshot(String key, Object payload) async {
+    try {
+      await _prefs.setString(
+        '$_kApiSnapshotPrefix$key',
+        jsonEncode({
+          'savedAtMs': DateTime.now().millisecondsSinceEpoch,
+          'payload': payload,
+        }),
+      );
+    } catch (_) {}
   }
 }

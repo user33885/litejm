@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../../core/models/user_models.dart';
 import '../../core/network/domain_manager.dart';
+import '../../core/network/jm_config.dart';
 import '../../core/storage/cache_service.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -20,22 +21,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _probingApi = false;
   bool _probingImg = false;
   bool _discovering = false;
+  bool _testingProxy = false;
   int _cacheBytes = 0;
 
   late final TextEditingController _proxyController;
+  late final TextEditingController _mirrorController;
 
   @override
   void initState() {
     super.initState();
-    _proxyController = TextEditingController(
-      text: ref.read(settingsProvider).proxyAddress,
-    );
+    final settings = ref.read(settingsProvider);
+    _proxyController = TextEditingController(text: settings.proxyAddress);
+    _mirrorController = TextEditingController(text: settings.customImageMirror);
     _refreshCacheSize();
   }
 
   @override
   void dispose() {
     _proxyController.dispose();
+    _mirrorController.dispose();
     super.dispose();
   }
 
@@ -108,6 +112,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       setState(() => _probingImg = false);
       _snack('测速失败：$e');
     }
+  }
+
+  Future<void> _testProxyConnection() async {
+    if (_testingProxy) return;
+    setState(() => _testingProxy = true);
+    try {
+      if (!kIsWeb) {
+        await ref
+            .read(settingsProvider.notifier)
+            .setProxyAddress(_proxyController.text);
+      }
+      final result = await ref.read(jmApiClientProvider).testConnectivity();
+      if (!mounted) return;
+      setState(() => _testingProxy = false);
+      if (result.ok) {
+        _snack('连接正常 · ${result.latencyMs} ms');
+      } else {
+        _snack('连接失败：${result.error ?? "请检查网络或代理"}');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _testingProxy = false);
+      _snack('测试失败：$e');
+    }
+  }
+
+  Future<void> _saveImageMirror(String value) async {
+    final ok = await ref
+        .read(settingsProvider.notifier)
+        .setCustomImageMirror(value);
+    if (!mounted) return;
+    if (!ok) {
+      _snack('反代地址格式无效');
+      return;
+    }
+    final saved = ref.read(settingsProvider).customImageMirror;
+    _mirrorController.text = saved;
+    _snack(saved.isEmpty ? '已恢复直连图床' : '已保存图床反代');
   }
 
   Future<void> _addDomainDialog({required bool isApi}) async {
@@ -352,6 +394,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       const SizedBox(height: 8),
                       ...dm.allApiDomains.map((domain) {
                         final probe = apiProbeMap[domain];
+                        final learnedEma = dm.apiHealthFor(domain)?.emaLatencyMs ?? 0;
                         final isCustom = dm.customApiDomains.contains(domain);
                         final selected = dm.activeApiDomain == domain;
                         return ListTile(
@@ -375,7 +418,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (probe != null) _LatencyBadge(probe: probe),
+                              if (probe != null)
+                                _LatencyBadge(probe: probe)
+                              else if (learnedEma > 0)
+                                _LearnedLatencyPill(latencyMs: learnedEma.round()),
                               if (isCustom)
                                 IconButton(
                                   icon: const Icon(
@@ -442,6 +488,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       const SizedBox(height: 8),
                       ...dm.allImageDomains.map((domain) {
                         final probe = imgProbeMap[domain];
+                        final learnedEma =
+                            dm.imageHealthFor(domain)?.emaLatencyMs ?? 0;
                         final isCustom = dm.customImageDomains.contains(domain);
                         final selected = dm.activeImageDomain == domain;
                         return ListTile(
@@ -465,7 +513,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (probe != null) _LatencyBadge(probe: probe),
+                              if (probe != null)
+                                _LatencyBadge(probe: probe)
+                              else if (learnedEma > 0)
+                                _LearnedLatencyPill(latencyMs: learnedEma.round()),
                               if (isCustom)
                                 IconButton(
                                   icon: const Icon(
@@ -494,36 +545,134 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               ),
               const SizedBox(height: 22),
-              const _GroupHeading('代理'),
+              const _GroupHeading('网络加速'),
               Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _proxyController,
-                          enabled: !kIsWeb,
-                          decoration: InputDecoration(
-                            hintText: '127.0.0.1:7897',
-                            labelText: kIsWeb ? 'HTTP 代理（仅客户端可用）' : 'HTTP 代理',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            kIsWeb ? '加密 DNS (DoH · 仅客户端)' : '加密 DNS (DoH)',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: JmConfig.dohProviderOptions.map((opt) {
+                              return ChoiceChip(
+                                label: Text(opt.label),
+                                selected: settings.dohProvider == opt.id,
+                                onSelected: kIsWeb
+                                    ? null
+                                    : (_) async {
+                                        await ref
+                                            .read(settingsProvider.notifier)
+                                            .setDohProvider(opt.id);
+                                      },
+                              );
+                            }).toList(),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: kIsWeb
-                            ? null
-                            : () async {
-                                await ref
-                                    .read(settingsProvider.notifier)
-                                    .setProxyAddress(_proxyController.text);
-                                _snack('已保存');
-                              },
-                        child: const Text('应用'),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: _proxyController,
+                            enabled: !kIsWeb,
+                            decoration: InputDecoration(
+                              hintText: '127.0.0.1:7897 或 socks5://127.0.0.1:7897',
+                              labelText: kIsWeb
+                                  ? 'HTTP / SOCKS5 代理（仅客户端）'
+                                  : 'HTTP / SOCKS5 代理',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton(
+                                onPressed: kIsWeb
+                                    ? null
+                                    : () async {
+                                        await ref
+                                            .read(settingsProvider.notifier)
+                                            .setProxyAddress(
+                                              _proxyController.text,
+                                            );
+                                        _snack('已保存代理');
+                                      },
+                                child: const Text('应用'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed:
+                                    _testingProxy ? null : _testProxyConnection,
+                                icon: _testingProxy
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.network_check_rounded,
+                                        size: 16,
+                                      ),
+                                label: const Text('测试连接'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: _mirrorController,
+                            decoration: const InputDecoration(
+                              hintText: 'https://img-proxy.example.com',
+                              labelText: '自定义图床反代（留空直连）',
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton(
+                                onPressed: () =>
+                                    _saveImageMirror(_mirrorController.text),
+                                child: const Text('应用'),
+                              ),
+                              if (settings.customImageMirror.isNotEmpty)
+                                OutlinedButton(
+                                  onPressed: () => _saveImageMirror(''),
+                                  child: const Text('清除'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 22),
@@ -573,6 +722,32 @@ class _GroupHeading extends StatelessWidget {
           fontSize: 13.5,
           fontWeight: FontWeight.w600,
           color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _LearnedLatencyPill extends StatelessWidget {
+  const _LearnedLatencyPill({required this.latencyMs});
+
+  final int latencyMs;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        '$latencyMs ms',
+        style: TextStyle(
+          fontSize: 11,
+          color: color,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );

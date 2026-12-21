@@ -1,9 +1,12 @@
-﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+﻿import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/comic_models.dart';
+import '../../core/models/json_parsers.dart';
 import '../../core/network/jm_config.dart';
 import '../../core/widgets/comic_card.dart';
 import '../../core/widgets/state_views.dart';
@@ -90,19 +93,47 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
   @override
   bool get wantKeepAlive => true;
 
+  String get _snapshotKey => 'cat_${_category}_${_orderBy}_${_time}_p1';
+
   @override
   void initState() {
     super.initState();
+    _hydrateSnapshot();
     _load(refresh: true);
   }
 
+  void _hydrateSnapshot() {
+    final snap = ref.read(localStoreProvider).loadApiSnapshot(_snapshotKey);
+    if (snap == null) return;
+    final payload = JsonParsers.asMap(snap['payload']);
+    final list = JsonParsers.asList(payload['items'])
+        .map((e) => ComicSummary.fromJson(JsonParsers.asMap(e)))
+        .where((e) => e.id.isNotEmpty)
+        .toList();
+    if (list.isNotEmpty) {
+      _items = list;
+      _total = JsonParsers.asInt(payload['total'], fallback: list.length);
+      _hasMore = JsonParsers.asBool(payload['hasMore']);
+      _loading = false;
+    }
+  }
+
   Future<void> _load({bool refresh = false}) async {
+    final reqCategory = _category;
+    final reqOrderBy = _orderBy;
+    final reqTime = _time;
+    final snapKey = 'cat_${reqCategory}_${reqOrderBy}_${reqTime}_p1';
+
     if (refresh) {
-      setState(() {
-        _loading = true;
-        _error = null;
+      if (_items.isEmpty) {
+        setState(() {
+          _loading = true;
+          _error = null;
+          _page = 1;
+        });
+      } else {
         _page = 1;
-      });
+      }
     } else {
       if (_loadingMore || !_hasMore) return;
       setState(() => _loadingMore = true);
@@ -111,12 +142,26 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
     final targetPage = refresh ? 1 : _page + 1;
     try {
       final res = await ref.read(jmApiClientProvider).getCategoriesFilter(
-            category: _category,
-            orderBy: _orderBy,
-            time: _time,
+            category: reqCategory,
+            orderBy: reqOrderBy,
+            time: reqTime,
             page: targetPage,
           );
       if (!mounted) return;
+      if (reqCategory != _category ||
+          reqOrderBy != _orderBy ||
+          reqTime != _time) {
+        return;
+      }
+      if (refresh && res.items.isNotEmpty) {
+        unawaited(
+          ref.read(localStoreProvider).saveApiSnapshot(snapKey, {
+            'items': res.items.map((e) => e.toJson()).toList(),
+            'total': res.total,
+            'hasMore': res.hasMore,
+          }),
+        );
+      }
       setState(() {
         if (refresh) {
           _items = res.items;
@@ -132,11 +177,12 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
         _hasMore = res.hasMore;
         _loading = false;
         _loadingMore = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        if (refresh) _error = e.toString();
+        if (refresh && _items.isEmpty) _error = e.toString();
         _loading = false;
         _loadingMore = false;
       });
@@ -170,7 +216,11 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
                         selected: _category == c.id,
                         onSelected: (_) {
                           if (_category != c.id) {
-                            setState(() => _category = c.id);
+                            setState(() {
+                              _category = c.id;
+                              _items = const [];
+                            });
+                            _hydrateSnapshot();
                             _load(refresh: true);
                           }
                         },
@@ -192,7 +242,11 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
                           selected: _orderBy == s.id,
                           onSelected: (_) {
                             if (_orderBy != s.id) {
-                              setState(() => _orderBy = s.id);
+                              setState(() {
+                                _orderBy = s.id;
+                                _items = const [];
+                              });
+                              _hydrateSnapshot();
                               _load(refresh: true);
                             }
                           },
@@ -214,7 +268,11 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
                           selected: _time == t.id,
                           onSelected: (_) {
                             if (_time != t.id) {
-                              setState(() => _time = t.id);
+                              setState(() {
+                                _time = t.id;
+                                _items = const [];
+                              });
+                              _hydrateSnapshot();
                               _load(refresh: true);
                             }
                           },

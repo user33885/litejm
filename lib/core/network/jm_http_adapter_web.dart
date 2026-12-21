@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 void configureDioPlatformAdapter(
   Dio dio, {
   String? proxyAddress,
+  String? dohProviderName,
 }) {}
 
 bool shouldUseWebLocalProxy() {

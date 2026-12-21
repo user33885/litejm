@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../../core/models/comic_models.dart';
 import '../../core/models/user_models.dart';
+import '../../core/network/image_scheduler.dart';
 import '../../core/widgets/descrambled_image.dart';
 import '../../core/widgets/state_views.dart';
 
@@ -141,6 +142,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         );
         _loading = false;
       });
+      _prefetchAhead(_currentPage);
       _scheduleSaveHistory();
       _syncSinglePagePosition();
       return;
@@ -203,22 +205,33 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     final preloadCount = ref.read(settingsProvider).preloadCount;
     final cache = ref.read(imageByteCacheProvider);
     final api = ref.read(jmApiClientProvider);
+    final pool = ref.read(decodedImagePoolProvider);
 
     final end = (fromPage + preloadCount).clamp(0, chapter.images.length - 1);
     for (var idx = fromPage + 1; idx <= end; idx++) {
       final name = chapter.images[idx];
       final key = 'photo_${chapter.id}_$name';
+      final shouldWarmDecode = idx <= fromPage + 2;
       if (_prefetchingKeys.contains(key)) continue;
       _prefetchingKeys.add(key);
 
       () async {
         try {
-          final hit = await cache.read(key);
-          if (hit == null) {
-            final bytes = await api.downloadImageBytes(
+          var bytes = await cache.read(key);
+          if (bytes == null) {
+            bytes = await api.downloadImageBytes(
               relativePath: '/media/photos/${chapter.id}/$name',
+              priority: ImageLoadPriority.low,
             );
             await cache.write(key, bytes);
+          }
+          if (shouldWarmDecode && mounted) {
+            await pool.warmDecode(
+              photoId: chapter.id,
+              imageName: name,
+              scrambleId: chapter.scrambleId,
+              bytes: bytes,
+            );
           }
         } catch (_) {
         } finally {

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../network/image_scheduler.dart';
 
 class JmCoverImage extends ConsumerStatefulWidget {
   const JmCoverImage({
@@ -87,6 +88,7 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
       final bytes = await api.downloadImageBytes(
         relativePath: '/media/albums/${widget.albumId}${widget.sizeSuffix}.jpg',
         cancelToken: token,
+        priority: ImageLoadPriority.normal,
       );
       await cache.write(cacheKey, bytes);
       if (!mounted) return;

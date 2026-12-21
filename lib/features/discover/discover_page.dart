@@ -1,9 +1,12 @@
-﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+﻿import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/comic_models.dart';
+import '../../core/models/json_parsers.dart';
 import '../../core/models/user_models.dart';
 import '../../core/widgets/comic_card.dart';
 import '../../core/widgets/state_views.dart';
@@ -193,25 +196,50 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
   @override
   void initState() {
     super.initState();
+    _hydrateSnapshot();
     _load();
   }
 
+  void _hydrateSnapshot() {
+    final snap = ref.read(localStoreProvider).loadApiSnapshot('promote_p0');
+    if (snap == null) return;
+    final list = JsonParsers.asList(snap['payload'])
+        .map((e) => PromoteSection.fromJson(JsonParsers.asMap(e)))
+        .where((s) => s.content.isNotEmpty)
+        .toList();
+    if (list.isNotEmpty) {
+      _sections = list;
+      _loading = false;
+    }
+  }
+
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (_sections == null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final sections = await ref.read(jmApiClientProvider).getPromote(page: 0);
       if (!mounted) return;
+      if (sections.isNotEmpty) {
+        unawaited(
+          ref.read(localStoreProvider).saveApiSnapshot(
+                'promote_p0',
+                sections.map((s) => s.toJson()).toList(),
+              ),
+        );
+      }
       setState(() {
         _sections = sections;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        if (_sections == null) _error = e.toString();
         _loading = false;
       });
     }
@@ -344,17 +372,36 @@ class _LatestTabState extends ConsumerState<_LatestTab>
   @override
   void initState() {
     super.initState();
+    _hydrateSnapshot();
     _load(refresh: true);
+  }
+
+  void _hydrateSnapshot() {
+    final snap = ref.read(localStoreProvider).loadApiSnapshot('latest_p1');
+    if (snap == null) return;
+    final list = JsonParsers.asList(snap['payload'])
+        .map((e) => ComicSummary.fromJson(JsonParsers.asMap(e)))
+        .where((e) => e.id.isNotEmpty)
+        .toList();
+    if (list.isNotEmpty) {
+      _items = list;
+      _loading = false;
+    }
   }
 
   Future<void> _load({bool refresh = false}) async {
     if (refresh) {
-      setState(() {
-        _loading = true;
-        _error = null;
+      if (_items.isEmpty) {
+        setState(() {
+          _loading = true;
+          _error = null;
+          _page = 1;
+          _hasMore = true;
+        });
+      } else {
         _page = 1;
         _hasMore = true;
-      });
+      }
     } else {
       if (_loadingMore || !_hasMore) return;
       setState(() => _loadingMore = true);
@@ -364,6 +411,14 @@ class _LatestTabState extends ConsumerState<_LatestTab>
     try {
       final list = await ref.read(jmApiClientProvider).getLatest(page: targetPage);
       if (!mounted) return;
+      if (refresh && list.isNotEmpty) {
+        unawaited(
+          ref.read(localStoreProvider).saveApiSnapshot(
+                'latest_p1',
+                list.map((e) => e.toJson()).toList(),
+              ),
+        );
+      }
       setState(() {
         if (refresh) {
           _items = list;
@@ -377,11 +432,12 @@ class _LatestTabState extends ConsumerState<_LatestTab>
         if (list.length < 20) _hasMore = false;
         _loading = false;
         _loadingMore = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        if (refresh) _error = e.toString();
+        if (refresh && _items.isEmpty) _error = e.toString();
         _loading = false;
         _loadingMore = false;
       });

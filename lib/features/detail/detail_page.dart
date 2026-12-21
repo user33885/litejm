@@ -1,10 +1,13 @@
-﻿import 'package:flutter/services.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/comic_models.dart';
+import '../../core/models/json_parsers.dart';
 import '../../core/models/user_models.dart';
 import '../../core/widgets/comic_card.dart';
 import '../../core/widgets/jm_image.dart';
@@ -33,10 +36,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   bool _actionBusy = false;
   final TextEditingController _commentController = TextEditingController();
   CommentItem? _replyTarget;
+  String? _prefetchedChapterId;
 
   @override
   void initState() {
     super.initState();
+    _hydrateSnapshot();
     _loadAlbum();
   }
 
@@ -46,6 +51,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     if (oldWidget.albumId != widget.albumId) {
       _replyTarget = null;
       _comments = const [];
+      _album = null;
+      _prefetchedChapterId = null;
+      _hydrateSnapshot();
       _loadAlbum();
     }
   }
@@ -56,26 +64,96 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     super.dispose();
   }
 
+  void _hydrateSnapshot() {
+    final snap = ref
+        .read(localStoreProvider)
+        .loadApiSnapshot('album_${widget.albumId}');
+    if (snap == null) return;
+    final map = JsonParsers.asMap(snap['payload']);
+    if (map.isEmpty) return;
+    final detail = AlbumDetail.fromJson(map);
+    if (detail.id.isNotEmpty && detail.name.isNotEmpty) {
+      _album = detail;
+      _loading = false;
+    }
+  }
+
+  void _triggerHeadStartPrefetch(AlbumDetail detail) {
+    final episodes = detail.effectiveEpisodes;
+    if (episodes.isEmpty) return;
+    final history = ref.read(readingHistoryProvider.notifier).findByAlbum(detail.id);
+    var targetEp = episodes.first;
+    var resumePage = 0;
+    if (history != null) {
+      for (final ep in episodes) {
+        if (ep.id == history.chapterId) {
+          targetEp = ep;
+          resumePage = history.pageIndex;
+          break;
+        }
+      }
+    }
+    if (_prefetchedChapterId == targetEp.id) return;
+    _prefetchedChapterId = targetEp.id;
+
+    final api = ref.read(jmApiClientProvider);
+    final byteCache = ref.read(imageByteCacheProvider);
+    final pool = ref.read(decodedImagePoolProvider);
+
+    unawaited(
+      api.prefetchChapterHeadStart(
+        targetEp.id,
+        byteCache: byteCache,
+        startPage: resumePage,
+        pageCount: 3,
+        onPageBytesReady: (bytes, photoId, imageName, scrambleId) {
+          if (!mounted) return Future.value();
+          return pool.warmDecode(
+            photoId: photoId,
+            imageName: imageName,
+            scrambleId: scrambleId,
+            bytes: bytes,
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _loadAlbum() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (_album == null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    } else {
+      _triggerHeadStartPrefetch(_album!);
+    }
     try {
       final detail =
           await ref.read(jmApiClientProvider).getAlbumDetail(widget.albumId);
       if (!mounted) return;
+      unawaited(
+        ref
+            .read(localStoreProvider)
+            .saveApiSnapshot('album_${widget.albumId}', detail.toJson()),
+      );
       setState(() {
         _album = detail;
         _loading = false;
+        _error = null;
       });
+      _triggerHeadStartPrefetch(detail);
       _loadComments(refresh: true);
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-        _loading = false;
-      });
+      if (_album == null) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      } else {
+        setState(() => _loading = false);
+      }
     }
   }
 
