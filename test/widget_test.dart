@@ -14,8 +14,86 @@ import 'package:litejm/core/network/jm_api_client.dart';
 import 'package:litejm/core/network/jm_http_client.dart';
 import 'package:litejm/core/storage/cache_service.dart';
 import 'package:litejm/core/storage/local_store.dart';
+import 'package:litejm/core/update/update_installer.dart';
+import 'package:litejm/core/update/update_models.dart';
+import 'package:litejm/core/update/update_service.dart';
+import 'package:litejm/features/account/account_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _StubUpdateService extends UpdateService {
+  _StubUpdateService({this.manifest});
+
+  UpdateManifest? manifest;
+  int fetchCalls = 0;
+
+  @override
+  Future<ManifestFetchResult> fetchManifest() async {
+    fetchCalls++;
+    return ManifestFetchResult(
+      manifest: manifest ??
+          const UpdateManifest(
+            schemaVersion: 1,
+            latestVersion: '1.0.0',
+            buildNumber: 1,
+          ),
+      sourceHost: 'litejm.liteserver0721.top',
+    );
+  }
+
+  @override
+  Future<String> downloadAndVerifyPackage({
+    required UpdateDownloadAsset asset,
+    required String savePath,
+    required PlatformUpdateInstaller installer,
+    required void Function(int received, int total) onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    onProgress(1024, 1024);
+    return savePath;
+  }
+
+  @override
+  Future<Uint8List?> fetchVerifiedHotAsset(HotAssetEntry entry) async => null;
+}
+
+class _StubUpdateInstaller implements PlatformUpdateInstaller {
+  int installCalls = 0;
+
+  @override
+  bool get supportsInAppInstall => true;
+
+  @override
+  Future<List<String>> preferredDownloadKeys() async =>
+      const ['android_universal'];
+
+  @override
+  Future<String> prepareUpdateFilePath(String fileName) async => fileName;
+
+  @override
+  Future<void> deleteFileIfExists(String path) async {}
+
+  @override
+  Future<InstallOutcome> installPackage({
+    required String filePath,
+    required String assetKey,
+  }) async {
+    installCalls++;
+    return const InstallOutcome(
+      type: InstallOutcomeType.launched,
+      message: '已调起系统安装程序',
+    );
+  }
+
+  @override
+  Future<Uint8List?> readHotAsset(String key) async => null;
+
+  @override
+  Future<void> writeHotAsset(String key, Uint8List bytes) async {}
+
+  @override
+  Future<void> exitForRestart() async {}
+}
 
 class _MemoryImageByteCache implements ImageByteCache {
   final Map<String, Uint8List> _map = {};
@@ -279,6 +357,8 @@ void main() {
           localStoreProvider.overrideWithValue(store),
           jmApiClientProvider.overrideWithValue(fakeApi),
           imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+          updateServiceProvider.overrideWithValue(_StubUpdateService()),
+          updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
         ],
         child: const LiteJmApp(),
       ),
@@ -323,6 +403,8 @@ void main() {
             localStoreProvider.overrideWithValue(store),
             jmApiClientProvider.overrideWithValue(fakeApi),
             imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(_StubUpdateService()),
+            updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
           ],
           child: const LiteJmApp(),
         ),
@@ -431,6 +513,8 @@ void main() {
             localStoreProvider.overrideWithValue(store),
             jmApiClientProvider.overrideWithValue(fakeApi),
             imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(_StubUpdateService()),
+            updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
           ],
           child: const LiteJmApp(),
         ),
@@ -447,6 +531,160 @@ void main() {
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
+      final accountScroll = find
+          .descendant(
+            of: find.byType(AccountPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('自动检查更新'),
+        160,
+        scrollable: accountScroll,
+      );
+      expect(find.text('更新'), findsOneWidget);
+      expect(find.text('自动检查更新'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Startup auto-update popup & Account update card on 360px mobile',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await LocalStore.create();
+      final fakeApi = _FakeJmApiClient(JmHttpClient());
+      final stubService = _StubUpdateService(
+        manifest: const UpdateManifest(
+          schemaVersion: 1,
+          latestVersion: '1.1.0',
+          buildNumber: 2,
+          title: 'LiteJM v1.1.0',
+          changelog: [
+            '新增热更新与远程资源同步',
+            '优化手机端阅读与缓存稳定性',
+          ],
+          downloads: {
+            'android_universal': UpdateDownloadAsset(
+              url: 'https://litejm.liteserver0721.top/releases/v1.1.0/app.apk',
+              sha256: '',
+              size: 20 * 1024 * 1024,
+            ),
+          },
+        ),
+      );
+      final stubInstaller = _StubUpdateInstaller();
+
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.15;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStoreProvider.overrideWithValue(store),
+            jmApiClientProvider.overrideWithValue(fakeApi),
+            imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(stubService),
+            updateInstallerProvider.overrideWithValue(stubInstaller),
+          ],
+          child: const LiteJmApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Startup auto-check triggers open-source update popup automatically.
+      expect(stubService.fetchCalls, 1);
+      expect(find.text('LiteJM v1.1.0'), findsOneWidget);
+      expect(find.text('v1.0.0 → v1.1.0'), findsOneWidget);
+      expect(find.text('新增热更新与远程资源同步'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Clicking 立即更新 downloads and invokes platform installer cleanly.
+      await tester.tap(find.text('立即更新'));
+      await tester.pumpAndSettle();
+      expect(stubInstaller.installCalls, 1);
+      expect(tester.takeException(), isNull);
+
+      // Dismiss dialog and verify Account -> 更新 card + auto-check toggle.
+      await tester.tap(find.text('稍后'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      final accountScroll = find
+          .descendant(
+            of: find.byType(AccountPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('自动检查更新'),
+        200,
+        scrollable: accountScroll,
+      );
+      expect(find.text('发现新版本 v1.1.0'), findsOneWidget);
+      expect(find.text('立即更新'), findsOneWidget);
+
+      await tester.tap(find.text('自动检查更新'));
+      await tester.pumpAndSettle();
+      expect(store.loadSettings().autoCheckUpdate, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Disabled auto-check skips startup fetch; manual check in Account works',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'litejm_settings_v1': jsonEncode({'autoCheckUpdate': false}),
+      });
+      final store = await LocalStore.create();
+      final fakeApi = _FakeJmApiClient(JmHttpClient());
+      final stubService = _StubUpdateService();
+      final stubInstaller = _StubUpdateInstaller();
+
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStoreProvider.overrideWithValue(store),
+            jmApiClientProvider.overrideWithValue(fakeApi),
+            imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(stubService),
+            updateInstallerProvider.overrideWithValue(stubInstaller),
+          ],
+          child: const LiteJmApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(stubService.fetchCalls, 0);
+
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      final accountScroll = find
+          .descendant(
+            of: find.byType(AccountPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('检查更新'),
+        200,
+        scrollable: accountScroll,
+      );
+      await tester.tap(find.text('检查更新'));
+      await tester.pumpAndSettle();
+
+      expect(stubService.fetchCalls, 1);
+      expect(find.text('已是最新版本'), findsWidgets);
       expect(tester.takeException(), isNull);
     },
   );

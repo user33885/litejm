@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/json_parsers.dart';
 import '../models/user_models.dart';
+import '../update/update_models.dart';
 
 class LocalStore {
   LocalStore(this._prefs);
@@ -16,6 +17,9 @@ class LocalStore {
   static const _kUserProfile = 'litejm_user_profile_v1';
   static const _kCookies = 'litejm_session_cookies_v1';
   static const _kCachedChapters = 'litejm_cached_chapters_v1';
+  static const _kHotConfig = 'litejm_hot_config_v1';
+  static const _kHotAssetHashes = 'litejm_hot_asset_hashes_v1';
+  static const _kDismissedNoticeId = 'litejm_dismissed_notice_v1';
 
   static Future<LocalStore> create() async {
     final prefs = await SharedPreferences.getInstance();
@@ -125,5 +129,42 @@ class LocalStore {
       _kCachedChapters,
       jsonEncode(items.map((e) => e.toJson()).toList()),
     );
+  }
+
+  HotConfigData loadHotConfig() {
+    final raw = _prefs.getString(_kHotConfig);
+    if (raw == null || raw.isEmpty) return const HotConfigData();
+    try {
+      return HotConfigData.fromJson(JsonParsers.asMap(jsonDecode(raw)));
+    } catch (_) {
+      return const HotConfigData();
+    }
+  }
+
+  Future<void> saveHotConfig(HotConfigData config) async {
+    await _prefs.setString(_kHotConfig, jsonEncode(config.toJson()));
+  }
+
+  Map<String, String> loadHotAssetHashes() {
+    final raw = _prefs.getString(_kHotAssetHashes);
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final map = JsonParsers.asMap(jsonDecode(raw));
+      return map.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> saveHotAssetHashes(Map<String, String> hashes) async {
+    await _prefs.setString(_kHotAssetHashes, jsonEncode(hashes));
+  }
+
+  String loadDismissedNoticeId() {
+    return _prefs.getString(_kDismissedNoticeId) ?? '';
+  }
+
+  Future<void> saveDismissedNoticeId(String noticeId) async {
+    await _prefs.setString(_kDismissedNoticeId, noticeId);
   }
 }

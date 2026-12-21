@@ -34,6 +34,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
+    final uiOverrides = ref.watch(
+      updateProvider.select((s) => s.hotConfig.uiOverrides),
+    );
+    final brandTitle = uiOverrides.brandTitle.trim().isNotEmpty
+        ? uiOverrides.brandTitle.trim()
+        : 'LiteJM';
+    final searchHint = uiOverrides.searchHint.trim().isNotEmpty
+        ? uiOverrides.searchHint.trim()
+        : '搜索漫画、作者或 JM 编号';
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -43,7 +52,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
       appBar: AppBar(
         titleSpacing: 16,
         title: compactAppBar
-            ? const Text('LiteJM')
+            ? Text(brandTitle)
             : Row(
                 children: [
                   const Text('发现'),
@@ -75,7 +84,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage>
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    '搜索漫画、作者或 JM 编号',
+                                    searchHint,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

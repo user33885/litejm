@@ -62,6 +62,8 @@ class DomainManager {
   final JmHttpClient httpClient;
   final List<String> _discoveredApiDomains = [];
   final List<String> _discoveredImageDomains = [];
+  final List<String> _hotApiDomains = [];
+  final List<String> _hotImageDomains = [];
   final List<String> _customApiDomains = [];
   final List<String> _customImageDomains = [];
   final List<String> _demotedApiDomains = [];
@@ -82,6 +84,7 @@ class DomainManager {
     final primary = <String>{
       _activeApiDomain,
       ..._customApiDomains,
+      ..._hotApiDomains,
       ..._discoveredApiDomains,
       ...JmConfig.defaultApiDomains,
     }..removeWhere(_demotedApiDomains.contains);
@@ -95,6 +98,7 @@ class DomainManager {
     final primary = <String>{
       _activeImageDomain,
       ..._customImageDomains,
+      ..._hotImageDomains,
       ..._discoveredImageDomains,
       ...JmConfig.defaultImageDomains,
     }..removeWhere(_demotedImageDomains.contains);
@@ -102,6 +106,30 @@ class DomainManager {
       ...primary.where((d) => d.isNotEmpty),
       ..._demotedImageDomains.where((d) => d.isNotEmpty),
     ];
+  }
+
+  void applyHotConfig({
+    List<String> extraApiDomains = const [],
+    List<String> extraImageDomains = const [],
+    String appVersionOverride = '',
+  }) {
+    _hotApiDomains
+      ..clear()
+      ..addAll(
+        extraApiDomains
+            .map(JmConfig.normalizeDomain)
+            .where(JmConfig.isValidDomainHost),
+      );
+    _hotImageDomains
+      ..clear()
+      ..addAll(
+        extraImageDomains
+            .map(JmConfig.normalizeDomain)
+            .where(JmConfig.isValidDomainHost),
+      );
+    if (appVersionOverride.trim().isNotEmpty) {
+      setAppVersion(appVersionOverride.trim());
+    }
   }
 
   void demoteApiDomain(String domain) {

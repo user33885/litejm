@@ -268,6 +268,8 @@ class AppSettingsData {
     this.preferredImageDomain = '',
     this.customApiDomains = const [],
     this.customImageDomains = const [],
+    this.autoCheckUpdate = true,
+    this.ignoredUpdateVersion = '',
   });
 
   final AppThemePreference themePreference;
@@ -279,6 +281,8 @@ class AppSettingsData {
   final String preferredImageDomain;
   final List<String> customApiDomains;
   final List<String> customImageDomains;
+  final bool autoCheckUpdate;
+  final String ignoredUpdateVersion;
 
   AppSettingsData copyWith({
     AppThemePreference? themePreference,
@@ -290,6 +294,8 @@ class AppSettingsData {
     String? preferredImageDomain,
     List<String>? customApiDomains,
     List<String>? customImageDomains,
+    bool? autoCheckUpdate,
+    String? ignoredUpdateVersion,
   }) {
     return AppSettingsData(
       themePreference: themePreference ?? this.themePreference,
@@ -301,6 +307,8 @@ class AppSettingsData {
       preferredImageDomain: preferredImageDomain ?? this.preferredImageDomain,
       customApiDomains: customApiDomains ?? this.customApiDomains,
       customImageDomains: customImageDomains ?? this.customImageDomains,
+      autoCheckUpdate: autoCheckUpdate ?? this.autoCheckUpdate,
+      ignoredUpdateVersion: ignoredUpdateVersion ?? this.ignoredUpdateVersion,
     );
   }
 
@@ -323,6 +331,9 @@ class AppSettingsData {
       preferredImageDomain: JsonParsers.asString(json['preferredImageDomain']),
       customApiDomains: JsonParsers.asStringList(json['customApiDomains']),
       customImageDomains: JsonParsers.asStringList(json['customImageDomains']),
+      autoCheckUpdate:
+          JsonParsers.asBool(json['autoCheckUpdate'], fallback: true),
+      ignoredUpdateVersion: JsonParsers.asString(json['ignoredUpdateVersion']),
     );
   }
 
@@ -336,5 +347,7 @@ class AppSettingsData {
         'preferredImageDomain': preferredImageDomain,
         'customApiDomains': customApiDomains,
         'customImageDomains': customImageDomains,
+        'autoCheckUpdate': autoCheckUpdate,
+        'ignoredUpdateVersion': ignoredUpdateVersion,
       };
 }

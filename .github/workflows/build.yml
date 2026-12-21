@@ -39,16 +39,34 @@ jobs:
           flutter-version: '3.50.3'
           channel: 'stable'
           cache: true
+      - name: Configure release signing keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/litejm-release.jks
+          cat <<EOF > android/key.properties
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=../litejm-release.jks
+          EOF
       - run: flutter pub get
       - run: flutter build apk --release
-      - name: Prepare Android release artifact
+      - run: flutter build apk --release --split-per-abi
+      - name: Prepare Android release artifacts
         run: |
+          VER=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk dist/LiteJM-v1.0.0-android.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/LiteJM-v${VER}-android.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/LiteJM-v${VER}-android-arm64.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: LiteJM-android
-          path: dist/LiteJM-v1.0.0-android.apk
+          path: dist/LiteJM-v*-android*.apk
 
   build_windows:
     name: Build Windows x64 Package
@@ -74,14 +92,15 @@ jobs:
       - name: Package portable ZIP and Inno Setup installer
         shell: pwsh
         run: |
+          $ver = ((Get-Content pubspec.yaml | Select-String '^version:').Line -split '\s+')[1].Split('+')[0]
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/LiteJM-v1.0.0-windows-x64-portable.zip -Force
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath "dist/LiteJM-v$ver-windows-x64-portable.zip" -Force
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
           if (-not $iscc -and (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
             $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           }
           if ($iscc) {
-            & $iscc packaging/windows/litejm.iss
+            & $iscc "/DMyAppVersion=$ver" packaging/windows/litejm.iss
           } else {
             Write-Warning "Inno Setup (ISCC) not found; portable ZIP only."
           }
@@ -89,7 +108,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: LiteJM-windows-x64
-          path: dist/LiteJM-v1.0.0-windows-x64-*
+          path: dist/LiteJM-v*-windows-x64-*
 
   publish_release:
     name: Publish GitHub Release

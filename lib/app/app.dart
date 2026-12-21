@@ -34,6 +34,12 @@ class _LiteJmAppState extends ConsumerState<LiteJmApp> {
   void initState() {
     super.initState();
     _router = createAppRouter();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(settingsProvider).autoCheckUpdate) {
+        ref.read(updateProvider.notifier).checkForUpdates(silent: true);
+      }
+    });
   }
 
   @override
@@ -47,6 +53,9 @@ class _LiteJmAppState extends ConsumerState<LiteJmApp> {
     final themePref = ref.watch(
       settingsProvider.select((s) => s.themePreference),
     );
+    final accentOverride = ref.watch(
+      updateProvider.select((s) => s.hotConfig.uiOverrides.parsedAccentColor),
+    );
 
     final themeMode = switch (themePref) {
       AppThemePreference.dark => ThemeMode.dark,
@@ -55,11 +64,11 @@ class _LiteJmAppState extends ConsumerState<LiteJmApp> {
     };
 
     final activeLightTheme = themePref == AppThemePreference.dark
-        ? LiteJmTheme.dark()
-        : LiteJmTheme.light();
+        ? LiteJmTheme.dark(accentOverride: accentOverride)
+        : LiteJmTheme.light(accentOverride: accentOverride);
     final activeDarkTheme = themePref == AppThemePreference.light
-        ? LiteJmTheme.light()
-        : LiteJmTheme.dark();
+        ? LiteJmTheme.light(accentOverride: accentOverride)
+        : LiteJmTheme.dark(accentOverride: accentOverride);
 
     return MaterialApp.router(
       title: 'LiteJM',

@@ -1,5 +1,7 @@
 #define MyAppName "LiteJM"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "LiteJM Contributors"
 #define MyAppExeName "litejm.exe"
 

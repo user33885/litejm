@@ -16,6 +16,9 @@ desktop.ini
 .env
 .env.*
 !.env.example
+android/key.properties
+*.jks
+*.keystore
 
 # Logs
 *.log

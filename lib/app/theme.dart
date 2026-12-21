@@ -23,10 +23,10 @@ class LiteJmPalette {
 class LiteJmTheme {
   const LiteJmTheme._();
 
-  static ThemeData dark() {
+  static ThemeData dark({Color? accentOverride}) {
     final scheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: LiteJmPalette.darkAccent,
+      primary: accentOverride ?? LiteJmPalette.darkAccent,
       onPrimary: Colors.white,
       secondary: const Color(0xFF4F8CC9),
       onSecondary: Colors.white,
@@ -50,10 +50,10 @@ class LiteJmTheme {
     );
   }
 
-  static ThemeData light() {
+  static ThemeData light({Color? accentOverride}) {
     final scheme = ColorScheme(
       brightness: Brightness.light,
-      primary: LiteJmPalette.lightAccent,
+      primary: accentOverride ?? LiteJmPalette.lightAccent,
       onPrimary: Colors.white,
       secondary: const Color(0xFF3A6EA5),
       onSecondary: Colors.white,

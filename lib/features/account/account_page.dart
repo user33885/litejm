@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/user_models.dart';
+import '../../core/update/app_version.dart';
+import '../../core/update/update_models.dart';
+import '../update/update_dialog.dart';
 
 class AccountPage extends ConsumerStatefulWidget {
   const AccountPage({super.key});
@@ -80,10 +83,34 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     }
   }
 
+  Future<void> _handleUpdateAction() async {
+    final current = ref.read(updateProvider);
+    if (current.hasUpdate && current.manifest != null) {
+      await UpdateDialogHost.show(context);
+      return;
+    }
+
+    await ref.read(updateProvider.notifier).checkForUpdates(silent: false);
+    if (!mounted) return;
+    final next = ref.read(updateProvider);
+    if (next.hasUpdate && next.manifest != null) {
+      await UpdateDialogHost.show(context);
+    } else if (next.stage == UpdateStage.error && next.errorMessage != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(next.errorMessage!)));
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已是最新版本')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider);
     final domainManager = ref.watch(domainManagerProvider);
+    final settings = ref.watch(settingsProvider);
+    final updateState = ref.watch(updateProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -136,6 +163,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+              _buildUpdateCard(theme, settings, updateState),
             ],
           ),
         ),
@@ -347,6 +376,129 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildUpdateCard(
+    ThemeData theme,
+    AppSettingsData settings,
+    UpdateState updateState,
+  ) {
+    final hasUpdate = updateState.hasUpdate && updateState.manifest != null;
+    final latestVer = updateState.manifest?.latestVersion ?? '';
+    final statusText = switch (updateState.stage) {
+      UpdateStage.checking => '正在检查更新...',
+      UpdateStage.downloading =>
+        '正在下载 ${(updateState.downloadProgress * 100).toStringAsFixed(0)}%',
+      UpdateStage.verifying => '校验安装包...',
+      UpdateStage.installing => '正在安装...',
+      UpdateStage.restarting => '正在重启...',
+      UpdateStage.available => '发现新版本 v$latestVer',
+      UpdateStage.upToDate => '已是最新版本',
+      UpdateStage.error => '检查失败',
+      _ => 'v${AppVersionInfo.currentVersion}',
+    };
+
+    return Card(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.system_update_outlined,
+                  size: 20,
+                  color: hasUpdate
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '更新',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: hasUpdate
+                        ? theme.colorScheme.primary.withValues(alpha: 0.14)
+                        : theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    hasUpdate ? 'v$latestVer' : 'v${AppVersionInfo.currentVersion}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: hasUpdate
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          SwitchListTile(
+            title: const Text('自动检查更新'),
+            value: settings.autoCheckUpdate,
+            onChanged: (v) =>
+                ref.read(settingsProvider.notifier).setAutoCheckUpdate(v),
+          ),
+          const Divider(indent: 16, endIndent: 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    statusText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: hasUpdate
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (hasUpdate)
+                  FilledButton(
+                    onPressed: _handleUpdateAction,
+                    child: const Text('立即更新'),
+                  )
+                else
+                  OutlinedButton(
+                    onPressed:
+                        updateState.isBusy ? null : _handleUpdateAction,
+                    child: updateState.stage == UpdateStage.checking
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('检查更新'),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

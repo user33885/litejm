@@ -1,7 +1,12 @@
-﻿import 'package:go_router/go_router.dart';
+﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-class AdaptiveShellScaffold extends StatelessWidget {
+import '../../app/providers.dart';
+import '../../features/update/update_dialog.dart';
+import 'hot_asset_image.dart';
+
+class AdaptiveShellScaffold extends ConsumerStatefulWidget {
   const AdaptiveShellScaffold({
     super.key,
     required this.navigationShell,
@@ -9,6 +14,12 @@ class AdaptiveShellScaffold extends StatelessWidget {
 
   final StatefulNavigationShell navigationShell;
 
+  @override
+  ConsumerState<AdaptiveShellScaffold> createState() =>
+      _AdaptiveShellScaffoldState();
+}
+
+class _AdaptiveShellScaffoldState extends ConsumerState<AdaptiveShellScaffold> {
   static const _destinations = [
     (
       label: '发现',
@@ -33,24 +44,65 @@ class AdaptiveShellScaffold extends StatelessWidget {
   ];
 
   void _onSelect(int index) {
-    navigationShell.goBranch(
+    widget.navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(
+      updateProvider.select((s) => s.pendingPopupNonce),
+      (prev, next) {
+        if (next > (prev ?? 0) && ref.read(updateProvider).hasUpdate) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              UpdateDialogHost.show(context);
+            }
+          });
+        }
+      },
+    );
+    ref.listen<String>(
+      updateProvider.select((s) => s.hotConfig.notice.id),
+      (prev, next) {
+        if (next.isNotEmpty &&
+            next != prev &&
+            !ref.read(updateProvider).hasUpdate &&
+            ref.read(updateProvider.notifier).hasUnreadRemoteNotice()) {
+          final notice = ref.read(updateProvider).hotConfig.notice;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              UpdateDialogHost.showNotice(
+                context,
+                notice: notice,
+                onAcknowledge: () => ref
+                    .read(updateProvider.notifier)
+                    .dismissRemoteNotice(notice.id),
+              );
+            }
+          });
+        }
+      },
+    );
+
     final size = MediaQuery.sizeOf(context);
     final width = size.width;
     final height = size.height;
     final theme = Theme.of(context);
     final isWide = width >= 720;
     final compactHeight = height < 480;
+    final brandTitle = ref.watch(
+      updateProvider.select((s) {
+        final t = s.hotConfig.uiOverrides.brandTitle.trim();
+        return t.isNotEmpty ? t : 'LiteJM';
+      }),
+    );
 
     if (!isWide) {
       return Scaffold(
-        body: navigationShell,
+        body: widget.navigationShell,
         bottomNavigationBar: Container(
           decoration: BoxDecoration(
             border: Border(
@@ -58,7 +110,7 @@ class AdaptiveShellScaffold extends StatelessWidget {
             ),
           ),
           child: NavigationBar(
-            selectedIndex: navigationShell.currentIndex,
+            selectedIndex: widget.navigationShell.currentIndex,
             onDestinationSelected: _onSelect,
             destinations: _destinations
                 .map(
@@ -90,7 +142,7 @@ class AdaptiveShellScaffold extends StatelessWidget {
                     constraints: BoxConstraints(minHeight: constraints.maxHeight),
                     child: IntrinsicHeight(
                       child: NavigationRail(
-                        selectedIndex: navigationShell.currentIndex,
+                        selectedIndex: widget.navigationShell.currentIndex,
                         onDestinationSelected: _onSelect,
                         labelType: NavigationRailLabelType.all,
                         leading: Padding(
@@ -102,8 +154,9 @@ class AdaptiveShellScaffold extends StatelessWidget {
                             children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.asset(
-                                  'assets/icon/app_icon.png',
+                                child: HotAssetImage(
+                                  assetKey: 'app_icon',
+                                  fallbackAssetPath: 'assets/icon/app_icon.png',
                                   width: compactHeight ? 30 : 36,
                                   height: compactHeight ? 30 : 36,
                                   fit: BoxFit.cover,
@@ -126,7 +179,7 @@ class AdaptiveShellScaffold extends StatelessWidget {
                               if (!compactHeight) ...[
                                 const SizedBox(height: 6),
                                 Text(
-                                  'LiteJM',
+                                  brandTitle,
                                   style: TextStyle(
                                     color: theme.colorScheme.onSurface,
                                     fontSize: 11,
@@ -170,7 +223,7 @@ class AdaptiveShellScaffold extends StatelessWidget {
               },
             ),
           ),
-          Expanded(child: navigationShell),
+          Expanded(child: widget.navigationShell),
         ],
       ),
     );

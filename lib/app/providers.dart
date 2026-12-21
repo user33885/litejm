@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/user_models.dart';
@@ -8,6 +10,10 @@ import '../core/network/jm_api_client.dart';
 import '../core/network/jm_http_client.dart';
 import '../core/storage/cache_service.dart';
 import '../core/storage/local_store.dart';
+import '../core/update/app_version.dart';
+import '../core/update/update_installer.dart';
+import '../core/update/update_models.dart';
+import '../core/update/update_service.dart';
 
 final localStoreProvider = Provider<LocalStore>((ref) {
   throw UnimplementedError('localStoreProvider must be overridden at startup');
@@ -48,13 +54,28 @@ final jmApiClientProvider = Provider<JmApiClient>((ref) {
   );
 });
 
+final updateInstallerProvider = Provider<PlatformUpdateInstaller>((ref) {
+  return createPlatformUpdateInstaller();
+});
+
+final updateServiceProvider = Provider<UpdateService>((ref) {
+  final store = ref.watch(localStoreProvider);
+  final settings = store.loadSettings();
+  return UpdateService(proxyAddress: settings.proxyAddress);
+});
+
 class SettingsNotifier extends StateNotifier<AppSettingsData> {
-  SettingsNotifier(this._store, this._httpClient, this._domainManager)
-      : super(_store.loadSettings());
+  SettingsNotifier(
+    this._store,
+    this._httpClient,
+    this._domainManager,
+    this._updateService,
+  ) : super(_store.loadSettings());
 
   final LocalStore _store;
   final JmHttpClient _httpClient;
   final DomainManager _domainManager;
+  final UpdateService _updateService;
 
   Future<void> update(AppSettingsData next) async {
     if (!mounted) return;
@@ -77,8 +98,15 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
   Future<void> setProxyAddress(String proxy) async {
     final trimmed = proxy.trim();
     _httpClient.updateProxy(trimmed);
+    _updateService.updateProxy(trimmed);
     await update(state.copyWith(proxyAddress: trimmed));
   }
+
+  Future<void> setAutoCheckUpdate(bool enabled) =>
+      update(state.copyWith(autoCheckUpdate: enabled));
+
+  Future<void> setIgnoredUpdateVersion(String version) =>
+      update(state.copyWith(ignoredUpdateVersion: version.trim()));
 
   Future<void> selectApiDomain(String domain) async {
     _domainManager.setActiveApiDomain(domain);
@@ -135,6 +163,7 @@ final settingsProvider =
     ref.watch(localStoreProvider),
     ref.watch(jmHttpClientProvider),
     ref.watch(domainManagerProvider),
+    ref.watch(updateServiceProvider),
   );
 });
 
@@ -422,5 +451,388 @@ final offlineCacheProvider =
     ref.watch(localStoreProvider),
     ref.watch(jmApiClientProvider),
     ref.watch(imageByteCacheProvider),
+  );
+});
+
+class UpdateNotifier extends StateNotifier<UpdateState> {
+  UpdateNotifier(
+    this._store,
+    this._service,
+    this._installer,
+    this._domainManager,
+    this._settingsNotifier,
+  ) : super(UpdateState(hotConfig: _store.loadHotConfig())) {
+    _hydratePersistedHotConfig();
+  }
+
+  final LocalStore _store;
+  final UpdateService _service;
+  final PlatformUpdateInstaller _installer;
+  final DomainManager _domainManager;
+  final SettingsNotifier _settingsNotifier;
+
+  CancelToken? _downloadCancelToken;
+  int _lastProgressUiEmitMs = 0;
+
+  void _hydratePersistedHotConfig() {
+    final cfg = state.hotConfig;
+    if (cfg.configVersion > 0) {
+      _domainManager.applyHotConfig(
+        extraApiDomains: cfg.extraApiDomains,
+        extraImageDomains: cfg.extraImageDomains,
+        appVersionOverride: cfg.appVersionOverride,
+      );
+      _loadCachedHotAssets(cfg);
+    }
+  }
+
+  Future<void> _loadCachedHotAssets(HotConfigData cfg) async {
+    if (cfg.assets.isEmpty) return;
+    final loaded = <String, Uint8List>{...state.hotAssetBytes};
+    var changed = false;
+    for (final key in cfg.assets.keys) {
+      final bytes = await _installer.readHotAsset(key);
+      if (bytes != null && bytes.isNotEmpty) {
+        loaded[key] = bytes;
+        changed = true;
+      }
+    }
+    if (changed && mounted) {
+      state = state.copyWith(hotAssetBytes: loaded);
+    }
+  }
+
+  Future<void> checkForUpdates({bool silent = false}) async {
+    if (!mounted || state.isBusy) return;
+    state = state.copyWith(
+      stage: UpdateStage.checking,
+      clearError: true,
+      clearStatus: true,
+    );
+
+    try {
+      final result = await _service.fetchManifest();
+      if (!mounted) return;
+      final manifest = result.manifest;
+
+      await _applyHotConfig(manifest.hotConfig);
+      if (!mounted) return;
+
+      final isForced = manifest.forceUpdate ||
+          manifest.minSupportedBuild > AppVersionInfo.currentBuildNumber;
+      final hasNewer = AppVersionInfo.isRemoteNewer(
+        remoteVersion: manifest.latestVersion,
+        remoteBuildNumber: manifest.buildNumber,
+      );
+
+      String selectedKey = '';
+      UpdateDownloadAsset? selectedAsset;
+      final preferredKeys = await _installer.preferredDownloadKeys();
+      for (final k in preferredKeys) {
+        final candidate = manifest.downloads[k];
+        if (candidate != null) {
+          selectedKey = k;
+          selectedAsset = candidate;
+          break;
+        }
+      }
+      if (selectedAsset == null && manifest.downloads.isNotEmpty) {
+        final first = manifest.downloads.entries.first;
+        selectedKey = first.key;
+        selectedAsset = first.value;
+      }
+
+      if (!mounted) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final ignored = _settingsNotifier.state.ignoredUpdateVersion;
+      final shouldAutoPopup = silent &&
+          hasNewer &&
+          (isForced || manifest.latestVersion != ignored);
+
+      state = state.copyWith(
+        stage: hasNewer ? UpdateStage.available : UpdateStage.upToDate,
+        manifest: manifest,
+        selectedAssetKey: selectedKey,
+        selectedAsset: selectedAsset,
+        hasUpdate: hasNewer,
+        sourceHost: result.sourceHost,
+        lastCheckedAtMs: nowMs,
+        statusMessage: hasNewer ? null : '已是最新版本',
+        pendingPopupNonce: shouldAutoPopup
+            ? state.pendingPopupNonce + 1
+            : state.pendingPopupNonce,
+        clearDownloadedFile: !hasNewer,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        stage: silent ? UpdateStage.idle : UpdateStage.error,
+        errorMessage: silent ? null : e.toString(),
+        lastCheckedAtMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+  }
+
+  Future<void> _applyHotConfig(HotConfigData cfg) async {
+    _domainManager.applyHotConfig(
+      extraApiDomains: cfg.extraApiDomains,
+      extraImageDomains: cfg.extraImageDomains,
+      appVersionOverride: cfg.appVersionOverride,
+    );
+    await _store.saveHotConfig(cfg);
+    if (!mounted) return;
+    state = state.copyWith(hotConfig: cfg);
+
+    if (cfg.assets.isEmpty) return;
+    final storedHashes = Map<String, String>.from(_store.loadHotAssetHashes());
+    final updatedBytes = <String, Uint8List>{...state.hotAssetBytes};
+    var hashesChanged = false;
+    var bytesChanged = false;
+
+    for (final entry in cfg.assets.entries) {
+      final key = entry.key;
+      final item = entry.value;
+      final localHash = storedHashes[key] ?? '';
+      if (item.sha256.isNotEmpty && localHash == item.sha256) {
+        if (!updatedBytes.containsKey(key)) {
+          final cached = await _installer.readHotAsset(key);
+          if (cached != null) {
+            updatedBytes[key] = cached;
+            bytesChanged = true;
+            continue;
+          }
+        } else {
+          continue;
+        }
+      }
+
+      final bytes = await _service.fetchVerifiedHotAsset(item);
+      if (bytes != null && bytes.isNotEmpty) {
+        await _installer.writeHotAsset(key, bytes);
+        updatedBytes[key] = bytes;
+        bytesChanged = true;
+        if (item.sha256.isNotEmpty) {
+          storedHashes[key] = item.sha256;
+          hashesChanged = true;
+        }
+      }
+    }
+
+    if (hashesChanged) {
+      await _store.saveHotAssetHashes(storedHashes);
+    }
+    if (bytesChanged && mounted) {
+      state = state.copyWith(hotAssetBytes: updatedBytes);
+    }
+  }
+
+  Future<void> downloadAndInstallUpdate() async {
+    if (!mounted) return;
+    final manifest = state.manifest;
+    final asset = state.selectedAsset;
+    if (manifest == null || asset == null) {
+      state = state.copyWith(
+        stage: UpdateStage.error,
+        errorMessage: '未找到适合当前设备的安装包',
+      );
+      return;
+    }
+
+    if (!_installer.supportsInAppInstall) {
+      state = state.copyWith(
+        stage: UpdateStage.error,
+        errorMessage: '当前预览环境不支持直接安装，请前往发行版页面下载',
+      );
+      return;
+    }
+
+    if (state.stage == UpdateStage.permissionRequired &&
+        state.downloadedFilePath != null) {
+      await _installDownloadedFile(state.downloadedFilePath!);
+      return;
+    }
+
+    if (state.stage == UpdateStage.downloading ||
+        state.stage == UpdateStage.verifying ||
+        state.stage == UpdateStage.installing ||
+        state.stage == UpdateStage.restarting) {
+      return;
+    }
+
+    final fileName = _deriveFileName(asset, manifest.latestVersion);
+    final savePath = await _installer.prepareUpdateFilePath(fileName);
+    if (!mounted) return;
+
+    final token = CancelToken();
+    _downloadCancelToken = token;
+    _lastProgressUiEmitMs = 0;
+
+    state = state.copyWith(
+      stage: UpdateStage.downloading,
+      downloadProgress: 0,
+      receivedBytes: 0,
+      totalBytes: asset.size,
+      clearError: true,
+      statusMessage: '正在下载...',
+    );
+
+    try {
+      final verifiedPath = await _service.downloadAndVerifyPackage(
+        asset: asset,
+        savePath: savePath,
+        installer: _installer,
+        cancelToken: token,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          final effectiveTotal = total > 0 ? total : asset.size;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (now - _lastProgressUiEmitMs < 80 &&
+              (effectiveTotal <= 0 || received < effectiveTotal)) {
+            return;
+          }
+          _lastProgressUiEmitMs = now;
+          final ratio = effectiveTotal > 0
+              ? (received / effectiveTotal).clamp(0.0, 1.0)
+              : 0.0;
+          state = state.copyWith(
+            stage: UpdateStage.downloading,
+            downloadProgress: ratio,
+            receivedBytes: received,
+            totalBytes: effectiveTotal,
+          );
+        },
+      );
+
+      if (!mounted) return;
+      state = state.copyWith(
+        stage: UpdateStage.verifying,
+        downloadProgress: 1.0,
+        downloadedFilePath: verifiedPath,
+        statusMessage: '校验通过，正在准备安装...',
+      );
+
+      await _installDownloadedFile(verifiedPath);
+    } on DioException catch (e) {
+      if (!mounted) return;
+      if (e.type == DioExceptionType.cancel) {
+        state = state.copyWith(
+          stage: UpdateStage.available,
+          downloadProgress: 0,
+          receivedBytes: 0,
+          statusMessage: '已取消下载',
+          clearError: true,
+        );
+      } else {
+        state = state.copyWith(
+          stage: UpdateStage.error,
+          errorMessage: '下载失败：${e.message ?? e.toString()}',
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        stage: UpdateStage.error,
+        errorMessage: e.toString(),
+      );
+    } finally {
+      _downloadCancelToken = null;
+    }
+  }
+
+  Future<void> _installDownloadedFile(String filePath) async {
+    if (!mounted) return;
+    state = state.copyWith(
+      stage: UpdateStage.installing,
+      statusMessage: '正在启动安装...',
+      clearError: true,
+    );
+
+    try {
+      final outcome = await _installer.installPackage(
+        filePath: filePath,
+        assetKey: state.selectedAssetKey,
+      );
+      if (!mounted) return;
+
+      switch (outcome.type) {
+        case InstallOutcomeType.permissionRequired:
+          state = state.copyWith(
+            stage: UpdateStage.permissionRequired,
+            statusMessage: outcome.message,
+          );
+        case InstallOutcomeType.restarting:
+          state = state.copyWith(
+            stage: UpdateStage.restarting,
+            statusMessage: outcome.message,
+          );
+          await _installer.exitForRestart();
+        case InstallOutcomeType.launched:
+          state = state.copyWith(
+            stage: UpdateStage.available,
+            statusMessage: outcome.message,
+          );
+        case InstallOutcomeType.unsupported:
+          state = state.copyWith(
+            stage: UpdateStage.error,
+            errorMessage: outcome.message,
+          );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        stage: UpdateStage.error,
+        errorMessage: '安装失败：$e',
+      );
+    }
+  }
+
+  void cancelDownload() {
+    _downloadCancelToken?.cancel('user_cancelled');
+  }
+
+  Future<void> ignoreCurrentUpdate() async {
+    final version = state.manifest?.latestVersion ?? '';
+    if (version.isNotEmpty) {
+      await _settingsNotifier.setIgnoredUpdateVersion(version);
+    }
+  }
+
+  bool hasUnreadRemoteNotice() {
+    final notice = state.hotConfig.notice;
+    if (!notice.isActive) return false;
+    return _store.loadDismissedNoticeId() != notice.id;
+  }
+
+  Future<void> dismissRemoteNotice(String noticeId) async {
+    if (noticeId.isNotEmpty) {
+      await _store.saveDismissedNoticeId(noticeId);
+    }
+  }
+
+  String _deriveFileName(UpdateDownloadAsset asset, String version) {
+    final uri = Uri.tryParse(asset.url);
+    final seg = uri != null && uri.pathSegments.isNotEmpty
+        ? uri.pathSegments.last
+        : '';
+    if (seg.isNotEmpty && seg.contains('.')) {
+      return seg;
+    }
+    return 'LiteJM-v$version-${state.selectedAssetKey}';
+  }
+
+  @override
+  void dispose() {
+    _downloadCancelToken?.cancel();
+    super.dispose();
+  }
+}
+
+final updateProvider = StateNotifierProvider<UpdateNotifier, UpdateState>((ref) {
+  return UpdateNotifier(
+    ref.watch(localStoreProvider),
+    ref.watch(updateServiceProvider),
+    ref.watch(updateInstallerProvider),
+    ref.watch(domainManagerProvider),
+    ref.watch(settingsProvider.notifier),
   );
 });
