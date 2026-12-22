@@ -247,6 +247,44 @@ jobs:
         run: |
           flutter doctor -v || true
           flutter pub get
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          pub_cache = Path(os.environ.get("PUB_CACHE", str(Path.home() / ".pub-cache")))
+          hosted = pub_cache / "hosted" / "pub.dev"
+          patched_files = 0
+          if hosted.exists():
+              for pkg in hosted.iterdir():
+                  if not pkg.is_dir():
+                      continue
+                  if not (pkg.name.startswith("material_ui-") or pkg.name.startswith("cupertino_ui-")):
+                      continue
+                  lib_dir = pkg / "lib"
+                  if not lib_dir.exists():
+                      continue
+                  for dart_file in lib_dir.rglob("*.dart"):
+                      text = dart_file.read_text(encoding="utf-8")
+                      updated = re.sub(
+                          r'\bcase\s+TargetPlatform\.android\s*:',
+                          'case TargetPlatform.android:\n      case TargetPlatform.ohos:',
+                          text,
+                      )
+                      updated = re.sub(
+                          r'(?<!//)(?<!\*)\bTargetPlatform\.android(\s*(?:\|\||=>))',
+                          r'TargetPlatform.android || TargetPlatform.ohos\1',
+                          updated,
+                      )
+                      updated = re.sub(
+                          r'(\|\|\s*)TargetPlatform\.android(\s*:)',
+                          r'\1TargetPlatform.android || TargetPlatform.ohos\2',
+                          updated,
+                      )
+                      if updated != text:
+                          dart_file.write_text(updated, encoding="utf-8")
+                          patched_files += 1
+          print(f"Patched TargetPlatform.ohos exhaustiveness in {patched_files} UI package files.")
+          PY
           flutter build hap --release --target-platform=ohos-arm64 --no-codesign --no-pub
       - name: Prepare HarmonyOS release artifact
         run: |
