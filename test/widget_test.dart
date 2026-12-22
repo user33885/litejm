@@ -15,9 +15,11 @@ import 'package:litejm/core/network/jm_api_client.dart';
 import 'package:litejm/core/network/jm_http_client.dart';
 import 'package:litejm/core/storage/cache_service.dart';
 import 'package:litejm/core/storage/local_store.dart';
+import 'package:litejm/core/update/app_version.dart';
 import 'package:litejm/core/update/update_installer.dart';
 import 'package:litejm/core/update/update_models.dart';
 import 'package:litejm/core/update/update_service.dart';
+import 'package:litejm/core/utils/external_link.dart';
 import 'package:litejm/core/widgets/hot_asset_image.dart';
 import 'package:litejm/features/account/account_page.dart';
 import 'package:litejm/features/settings/settings_page.dart';
@@ -355,6 +357,13 @@ void main() {
     expect(offenders, isEmpty, reason: 'UI must contain zero emojis');
   });
 
+  test('openExternalUrl rejects non-http/https schemes and invalid URLs', () async {
+    expect(await openExternalUrl(''), isFalse);
+    expect(await openExternalUrl('javascript:alert(1)'), isFalse);
+    expect(await openExternalUrl('file:///etc/passwd'), isFalse);
+    expect(await openExternalUrl('not a url'), isFalse);
+  });
+
   testWidgets('Wide viewport (1280x800): navigation and Light theme switch', (
     tester,
   ) async {
@@ -405,6 +414,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = await LocalStore.create();
       final fakeApi = _FakeJmApiClient(JmHttpClient());
+      final openedUrls = <String>[];
 
       tester.view.physicalSize = const Size(360, 780);
       tester.view.devicePixelRatio = 1.0;
@@ -421,6 +431,10 @@ void main() {
             imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
             updateServiceProvider.overrideWithValue(_StubUpdateService()),
             updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
+            externalLinkOpenerProvider.overrideWithValue((url) async {
+              openedUrls.add(url);
+              return true;
+            }),
           ],
           child: const LiteJmApp(),
         ),
@@ -515,6 +529,22 @@ void main() {
       await tester.tap(find.byTooltip('关闭'));
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.scrollUntilVisible(
+        find.text('开源地址'),
+        160,
+        scrollable: portraitAccountScroll,
+      );
+      await tester.ensureVisible(find.text('开源地址'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppVersionInfo.repoDisplayHost), findsOneWidget);
+      await tester.tap(find.text('开源地址'));
+      await tester.pumpAndSettle();
+      expect(openedUrls, [AppVersionInfo.repoUrl]);
+      await tester.tap(find.byTooltip('复制开源地址'));
+      await tester.pumpAndSettle();
+      expect(find.text('已复制开源地址'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('书架'));
@@ -761,6 +791,8 @@ void main() {
         200,
         scrollable: accountScroll,
       );
+      await tester.ensureVisible(find.text('检查更新'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('检查更新'));
       await tester.pumpAndSettle();
 

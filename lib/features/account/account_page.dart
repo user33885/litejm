@@ -1,4 +1,7 @@
-﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -103,6 +106,30 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已是最新版本')),
       );
+    }
+  }
+
+  void _copyRepoUrl() {
+    unawaited(Clipboard.setData(const ClipboardData(text: AppVersionInfo.repoUrl)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('已复制开源地址')));
+  }
+
+  Future<void> _openRepoUrl() async {
+    final opened =
+        await ref.read(externalLinkOpenerProvider)(AppVersionInfo.repoUrl);
+    if (!mounted) return;
+    if (!opened) {
+      unawaited(
+        Clipboard.setData(const ClipboardData(text: AppVersionInfo.repoUrl)),
+      );
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('已复制开源地址，请在浏览器打开')),
+        );
     }
   }
 
@@ -255,6 +282,33 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       title: const Text('加入群聊'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _showGroupQrDialog(context),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const Icon(Icons.code_rounded, size: 20),
+                      title: const Text('开源地址'),
+                      subtitle: const Text(
+                        AppVersionInfo.repoDisplayHost,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            onPressed: _copyRepoUrl,
+                            icon: const Icon(
+                              Icons.content_copy_rounded,
+                              size: 17,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            tooltip: '复制开源地址',
+                          ),
+                          const Icon(Icons.open_in_new_rounded, size: 18),
+                        ],
+                      ),
+                      onTap: _openRepoUrl,
                     ),
                   ],
                 ),

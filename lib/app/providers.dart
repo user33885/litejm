@@ -15,6 +15,7 @@ import '../core/update/app_version.dart';
 import '../core/update/update_installer.dart';
 import '../core/update/update_models.dart';
 import '../core/update/update_service.dart';
+import '../core/utils/external_link.dart';
 import '../core/widgets/decoded_image_pool.dart';
 
 final localStoreProvider = Provider<LocalStore>((ref) {
@@ -72,6 +73,12 @@ final jmApiClientProvider = Provider<JmApiClient>((ref) {
 
 final updateInstallerProvider = Provider<PlatformUpdateInstaller>((ref) {
   return createPlatformUpdateInstaller();
+});
+
+typedef ExternalUrlOpener = Future<bool> Function(String url);
+
+final externalLinkOpenerProvider = Provider<ExternalUrlOpener>((ref) {
+  return openExternalUrl;
 });
 
 final updateServiceProvider = Provider<UpdateService>((ref) {

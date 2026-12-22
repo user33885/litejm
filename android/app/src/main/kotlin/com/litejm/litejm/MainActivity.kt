@@ -37,6 +37,27 @@ class MainActivity : FlutterActivity() {
                         val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: ""
                         result.success(abi)
                     }
+                    "openUrl" -> {
+                        val rawUrl = call.argument<String>("url")
+                        if (rawUrl.isNullOrBlank()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val uri = Uri.parse(rawUrl)
+                        if (uri.scheme != "https" && uri.scheme != "http") {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

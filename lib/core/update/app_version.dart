@@ -3,6 +3,8 @@ class AppVersionInfo {
 
   static const String currentVersion = '1.0.0';
   static const int currentBuildNumber = 1;
+  static const String repoUrl = 'https://github.com/user33885/litejm';
+  static const String repoDisplayHost = 'github.com/user33885/litejm';
 
   static const List<String> manifestUrls = [
     'https://litejm.liteserver0721.top/manifest.json',
