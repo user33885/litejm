@@ -3,6 +3,7 @@
   <h1>LiteJM</h1>
   <p>轻量级、纯客户端无服务端的第三方 JM 漫画阅读器</p>
   <p>
+    <a href="https://litejm.top"><img src="https://img.shields.io/badge/Website-litejm.top-E05A47" alt="Website" /></a>
     <a href="https://github.com/user33885/litejm/releases/latest"><img src="https://img.shields.io/github/v/release/user33885/litejm?color=E05A47&label=Release" alt="Release" /></a>
     <img src="https://img.shields.io/badge/Flutter-3.50+-02569B?logo=flutter&logoColor=white" alt="Flutter" />
     <img src="https://img.shields.io/badge/Dart-3.14+-0175C2?logo=dart&logoColor=white" alt="Dart" />
@@ -34,7 +35,7 @@
 
 ## 下载安装
 
-前往 [GitHub Releases](https://github.com/user33885/litejm/releases/latest) 下载最新发行版：
+推荐直接访问官网 **[https://litejm.top](https://litejm.top)**（走国内优选边缘节点加速，自动匹配设备与最新版本号），或前往 [GitHub Releases](https://github.com/user33885/litejm/releases/latest) 下载：
 
 - **Android**：推荐下载 `LiteJM-v*-android-arm64.apk`（体积更小，正式签名），或 `LiteJM-v*-android.apk`（全架构通用包）直接安装
 - **Windows (x64)**：下载 `LiteJM-v*-windows-x64-setup.exe`（安装版）或 `LiteJM-v*-windows-x64-portable.zip`（解压即用）
@@ -71,6 +72,7 @@ litejm/
 ├── packaging/windows/          # Windows Inno Setup 安装包配置
 ├── test/                       # 协议、网络加速、更新引擎与多视口响应式测试
 ├── tool/                       # Web 本地预览代理服务
+├── website/                    # LiteJM 官网静态源码 (https://litejm.top)
 └── .github/workflows/          # GitHub Actions 自动化测试与 Android / Windows / iOS / 鸿蒙四端打包
 ```
 
