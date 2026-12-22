@@ -7,6 +7,8 @@ class AppVersionInfo {
   static const String repoDisplayHost = 'github.com/user33885/litejm';
 
   static const List<String> manifestUrls = [
+    'https://ota.litejm.top/manifest.json',
+    'https://litejm.top/manifest.json',
     'https://litejm.liteserver0721.top/manifest.json',
     'https://fastly.jsdelivr.net/gh/user33885/litejm@main/ota/manifest.json',
     'https://raw.githubusercontent.com/user33885/litejm/main/ota/manifest.json',
