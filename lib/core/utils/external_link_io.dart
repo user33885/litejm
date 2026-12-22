@@ -14,7 +14,7 @@ Future<bool> openExternalUrlPlatform(String url) async {
   final normalized = uri.toString();
 
   try {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       final ok = await _channel.invokeMethod<bool>(
         'openUrl',
         {'url': normalized},

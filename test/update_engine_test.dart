@@ -255,13 +255,13 @@ void main() {
           return ResponseBody.fromString(
             jsonEncode({
               'schemaVersion': 1,
-              'latestVersion': '1.1.0',
-              'buildNumber': 2,
-              'title': 'LiteJM v1.1.0',
+              'latestVersion': '9.9.0',
+              'buildNumber': 99,
+              'title': 'LiteJM v9.9.0',
               'changelog': ['修复若干已知问题', '优化热更新体验'],
               'downloads': {
                 'android_arm64': {
-                  'url': 'https://litejm.liteserver0721.top/releases/v1.1.0/app.apk',
+                  'url': 'https://litejm.liteserver0721.top/releases/v9.9.0/app.apk',
                   'sha256': pkgSha,
                   'size': pkgBytes.length,
                 },

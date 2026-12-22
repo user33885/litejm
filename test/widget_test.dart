@@ -668,16 +668,16 @@ void main() {
       final stubService = _StubUpdateService(
         manifest: const UpdateManifest(
           schemaVersion: 1,
-          latestVersion: '1.1.0',
-          buildNumber: 2,
-          title: 'LiteJM v1.1.0',
+          latestVersion: '9.9.0',
+          buildNumber: 99,
+          title: 'LiteJM v9.9.0',
           changelog: [
             '新增热更新与远程资源同步',
             '优化手机端阅读与缓存稳定性',
           ],
           downloads: {
             'android_universal': UpdateDownloadAsset(
-              url: 'https://litejm.liteserver0721.top/releases/v1.1.0/app.apk',
+              url: 'https://litejm.liteserver0721.top/releases/v9.9.0/app.apk',
               sha256: '',
               size: 20 * 1024 * 1024,
             ),
@@ -709,8 +709,11 @@ void main() {
 
       // Startup auto-check triggers open-source update popup automatically.
       expect(stubService.fetchCalls, 1);
-      expect(find.text('LiteJM v1.1.0'), findsOneWidget);
-      expect(find.text('v1.0.0 → v1.1.0'), findsOneWidget);
+      expect(find.text('LiteJM v9.9.0'), findsOneWidget);
+      expect(
+        find.text('v${AppVersionInfo.currentVersion} → v9.9.0'),
+        findsOneWidget,
+      );
       expect(find.text('新增热更新与远程资源同步'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
@@ -737,7 +740,7 @@ void main() {
         200,
         scrollable: accountScroll,
       );
-      expect(find.text('发现新版本 v1.1.0'), findsOneWidget);
+      expect(find.text('发现新版本 v9.9.0'), findsOneWidget);
       expect(find.text('立即更新'), findsOneWidget);
 
       await tester.tap(find.text('自动检查更新'));
