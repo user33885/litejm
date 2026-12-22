@@ -6,7 +6,7 @@
     <a href="https://github.com/user33885/litejm/releases/latest"><img src="https://img.shields.io/github/v/release/user33885/litejm?color=E05A47&label=Release" alt="Release" /></a>
     <img src="https://img.shields.io/badge/Flutter-3.50+-02569B?logo=flutter&logoColor=white" alt="Flutter" />
     <img src="https://img.shields.io/badge/Dart-3.14+-0175C2?logo=dart&logoColor=white" alt="Dart" />
-    <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20Web-2EA44F" alt="Platform" />
+    <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20%7C%20iOS%20%7C%20HarmonyOS%20NEXT-2EA44F" alt="Platform" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT" /></a>
   </p>
 </div>
@@ -36,18 +36,20 @@
 
 前往 [GitHub Releases](https://github.com/user33885/litejm/releases/latest) 下载最新发行版：
 
-- **Android**：下载 `LiteJM-v*-android.apk`（或 `arm64` 分包）直接安装
+- **Android**：推荐下载 `LiteJM-v*-android-arm64.apk`（体积更小，正式签名），或 `LiteJM-v*-android.apk`（全架构通用包）直接安装
 - **Windows (x64)**：下载 `LiteJM-v*-windows-x64-setup.exe`（安装版）或 `LiteJM-v*-windows-x64-portable.zip`（解压即用）
+- **iOS**：下载 `LiteJM-v*-ios-unsigned.ipa`（无签名包），可通过 TrollStore 直接安装，或使用 AltStore / SideStore / Sideloadly / 自有证书重签名安装
+- **HarmonyOS NEXT**：下载 `LiteJM-v*-ohos-unsigned.hap`（无签名 ARM64 包），开启开发者模式后使用 DevEco Studio 或签名工具签名安装
 
 ## 平台支持
 
 | 平台 | 状态 | 交付形式 / 说明 |
 | --- | --- | --- |
-| **Android** | 已支持 | Release APK（通用 / arm64），内置 DoH、SOCKS5 与应用内更新安装 |
+| **Android** | 已支持 | 正式签名 Release APK（arm64 / 通用），内置 DoH、SOCKS5 与应用内更新安装 |
 | **Windows (x64)** | 已支持 | 便携版 ZIP 与安装包 EXE，自动适配系统代理，支持应用内更新重启 |
+| **iOS** | 已支持 | 无签名 ARM64 Release IPA（`com.litejm.litejm`），支持 TrollStore 与主流自签工具 |
+| **HarmonyOS NEXT** | 已支持 | 无签名 ARM64 Release HAP（`com.litejm.litejm`），基于 OpenHarmony Flutter 3.50 构建 |
 | **Web（本地预览）** | 已支持 | 通过内置本地预览桥接服务在浏览器直接调试 |
-| **iOS** | 规划中 | 已预置 Runner 工程与全尺寸图标，后续补充签名与 IPA 打包 |
-| **HarmonyOS NEXT** | 规划中 | 纯 Dart 协议与 UI 已解耦，待接入 OpenHarmony Flutter SIG 适配 |
 
 ## 目录结构
 
@@ -62,14 +64,14 @@ litejm/
 │   │   ├── network/            # DoH 解析、SOCKS5 桥接、节点评分、对冲竞速、并发调度
 │   │   ├── storage/            # 本地偏好、SWR 快照与跨端图片/章节缓存
 │   │   ├── update/             # 版本检查、SHA-256 校验、热配置/热资源与平台安装器
-│   │   ├── utils/              # 跨端外链打开工具 (Android / Windows / Web)
+│   │   ├── utils/              # 跨端外链打开工具 (Android / iOS / Windows / Web)
 │   │   └── widgets/            # 自适应主框架、封面加载器、预解码池与 GPU 拼图画布
 │   └── features/               # discover / category / search / detail / reader / shelf / account / settings / update
 ├── ota/                        # 更新清单示例配置 (manifest.json)
 ├── packaging/windows/          # Windows Inno Setup 安装包配置
 ├── test/                       # 协议、网络加速、更新引擎与多视口响应式测试
 ├── tool/                       # Web 本地预览代理服务
-└── .github/workflows/          # GitHub Actions 自动化测试与 Android / Windows 打包
+└── .github/workflows/          # GitHub Actions 自动化测试与 Android / Windows / iOS / 鸿蒙四端打包
 ```
 
 ## 快速开始
@@ -117,12 +119,12 @@ dart run tool/web_preview_server.dart --port=8788
 
 ### CI 自动构建
 
-仓库内置 [.github/workflows/build.yml](.github/workflows/build.yml)，可在 GitHub Actions 手动触发 `Build Release Artifacts`，或推送 `v*` 标签自动完成测试、Android APK（通用 + arm64）与 Windows x64 安装包/便携版构建。
+仓库内置 [.github/workflows/build.yml](.github/workflows/build.yml)，可在 GitHub Actions 手动触发 `Build Release Artifacts`，或推送 `v*` 标签自动完成静态分析、单元测试、四端打包（Android APK、Windows x64 安装包/便携版、iOS 无签名 IPA、HarmonyOS NEXT 无签名 HAP）与 `SHA256SUMS.txt` 发布。
 
 ## 路线图
 
-- [ ] iOS 签名构建与 IPA 打包
-- [ ] HarmonyOS NEXT (`ohos`) 原生适配与 HAP 打包
+- [x] iOS 无签名 IPA 自动构建与发布
+- [x] HarmonyOS NEXT (`ohos`) 适配与无签名 HAP 自动构建
 - [ ] 多章节批量离线队列与本地导出
 - [ ] 移动端阅读方向锁定与音量键翻页
 
