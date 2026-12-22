@@ -62,6 +62,7 @@ litejm/
 │   │   ├── network/            # DoH 解析、SOCKS5 桥接、节点评分、对冲竞速、并发调度
 │   │   ├── storage/            # 本地偏好、SWR 快照与跨端图片/章节缓存
 │   │   ├── update/             # 版本检查、SHA-256 校验、热配置/热资源与平台安装器
+│   │   ├── utils/              # 跨端外链打开工具 (Android / Windows / Web)
 │   │   └── widgets/            # 自适应主框架、封面加载器、预解码池与 GPU 拼图画布
 │   └── features/               # discover / category / search / detail / reader / shelf / account / settings / update
 ├── ota/                        # 更新清单示例配置 (manifest.json)
@@ -127,7 +128,7 @@ dart run tool/web_preview_server.dart --port=8788
 
 ## 交流反馈
 
-- 应用内进入「我的 → 加入群聊」即可扫码加入交流群，或在 [GitHub Issues](https://github.com/user33885/litejm/issues) 提交问题与建议。
+- 应用内进入「我的 → 加入群聊」即可扫码加入交流群，「我的 → 开源地址」可直达或复制仓库链接，亦可在 [GitHub Issues](https://github.com/user33885/litejm/issues) 提交问题与建议。
 
 ## 免责声明
 
