@@ -53,7 +53,7 @@
 
 ```text
 litejm/
-├── assets/icon/                # 源图标 PNG 与 Windows 多尺寸 ICO
+├── assets/                     # 应用图标 (icon/) 与交流群二维码 (images/)
 ├── lib/
 │   ├── app/                    # 主题、Riverpod 状态管理、GoRouter 路由
 │   ├── core/
@@ -124,6 +124,10 @@ dart run tool/web_preview_server.dart --port=8788
 - [ ] HarmonyOS NEXT (`ohos`) 原生适配与 HAP 打包
 - [ ] 多章节批量离线队列与本地导出
 - [ ] 移动端阅读方向锁定与音量键翻页
+
+## 交流反馈
+
+- 应用内进入「我的 → 加入群聊」即可扫码加入交流群，或在 [GitHub Issues](https://github.com/user33885/litejm/issues) 提交问题与建议。
 
 ## 免责声明
 

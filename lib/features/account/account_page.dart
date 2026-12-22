@@ -6,6 +6,7 @@ import '../../app/providers.dart';
 import '../../core/models/user_models.dart';
 import '../../core/update/app_version.dart';
 import '../../core/update/update_models.dart';
+import '../../core/widgets/hot_asset_image.dart';
 import '../update/update_dialog.dart';
 
 class AccountPage extends ConsumerStatefulWidget {
@@ -105,6 +106,94 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     }
   }
 
+  Future<void> _showGroupQrDialog(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final maxImgHeight =
+            (MediaQuery.sizeOf(ctx).height * 0.65).clamp(180.0, 520.0);
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 20,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: theme.colorScheme.outline),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '加入群聊',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: '关闭',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxImgHeight),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: HotAssetImage(
+                        assetKey: 'group_qr',
+                        fallbackAssetPath: 'assets/images/group_qr.jpg',
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.broken_image_outlined,
+                                size: 32,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '二维码加载失败',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider);
@@ -159,6 +248,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       title: const Text('阅读历史与缓存'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => context.go('/shelf'),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const Icon(Icons.groups_outlined, size: 20),
+                      title: const Text('加入群聊'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _showGroupQrDialog(context),
                     ),
                   ],
                 ),

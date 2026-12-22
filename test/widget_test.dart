@@ -18,6 +18,7 @@ import 'package:litejm/core/storage/local_store.dart';
 import 'package:litejm/core/update/update_installer.dart';
 import 'package:litejm/core/update/update_models.dart';
 import 'package:litejm/core/update/update_service.dart';
+import 'package:litejm/core/widgets/hot_asset_image.dart';
 import 'package:litejm/features/account/account_page.dart';
 import 'package:litejm/features/settings/settings_page.dart';
 import 'package:material_ui/material_ui.dart';
@@ -489,6 +490,31 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, '登录'));
       await tester.pumpAndSettle();
       expect(find.text('退出登录'), findsOneWidget);
+      final portraitAccountScroll = find
+          .descendant(
+            of: find.byType(AccountPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('加入群聊'),
+        160,
+        scrollable: portraitAccountScroll,
+      );
+      await tester.tap(find.text('加入群聊'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(HotAssetImage),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('书架'));
@@ -577,6 +603,21 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      await tester.scrollUntilVisible(
+        find.text('加入群聊'),
+        160,
+        scrollable: accountScroll,
+      );
+      await tester.ensureVisible(find.text('加入群聊'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('加入群聊'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+
       await tester.scrollUntilVisible(
         find.text('自动检查更新'),
         160,
