@@ -55,9 +55,7 @@ void configureDioPlatformAdapter(
   final detectedWindowsProxy =
       trimmed.isEmpty && Platform.isWindows ? _detectWindowsSystemProxy() : '';
 
-  try {
-    dio.httpClientAdapter.close(force: false);
-  } catch (_) {}
+  final previousAdapter = dio.httpClientAdapter;
 
   dio.httpClientAdapter = IOHttpClientAdapter(
     createHttpClient: () {
@@ -205,6 +203,10 @@ void configureDioPlatformAdapter(
       return client;
     },
   );
+
+  try {
+    previousAdapter.close(force: false);
+  } catch (_) {}
 }
 
 /// RFC 8305-style staggered Happy Eyeballs connector with per-IP timeout and
@@ -215,7 +217,7 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
   required List<InternetAddress> candidates,
   required int port,
   Duration staggerDelay = const Duration(milliseconds: 280),
-  Duration perAttemptTimeout = const Duration(milliseconds: 2400),
+  Duration perAttemptTimeout = const Duration(milliseconds: 3500),
   bool allowSystemFallback = true,
   Future<ConnectionTask<Socket>> Function(InternetAddress ip, int port)?
       connectFn,
@@ -228,7 +230,7 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
   Completer<Socket>? activeCompleter;
   final activeTasks = <ConnectionTask<Socket>>{};
   final activeRawSockets = <Socket>{};
-  final timers = <Timer>{};
+  Timer? staggerTimer;
 
   void cancelTaskSafely(ConnectionTask<Socket> task) {
     try {
@@ -247,10 +249,8 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
   }
 
   void cleanupAllExcept(Socket? winner) {
-    for (final t in timers) {
-      t.cancel();
-    }
-    timers.clear();
+    staggerTimer?.cancel();
+    staggerTimer = null;
     for (final task in activeTasks.toList()) {
       cancelTaskSafely(task);
     }
@@ -271,7 +271,11 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
         throw const SocketException('No connection candidates');
       }
       final fallback = uri.scheme == 'https'
-          ? await SecureSocket.startConnect(uri.host, port)
+          ? await SecureSocket.startConnect(
+              uri.host,
+              port,
+              supportedProtocols: const ['http/1.1'],
+            )
           : await Socket.startConnect(uri.host, port);
       if (cancelled) {
         cancelTaskSafely(fallback);
@@ -312,31 +316,36 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
       }
 
       () async {
+        ConnectionTask<Socket>? fallbackTask;
         try {
-          final fallbackTask = uri.scheme == 'https'
-              ? await SecureSocket.startConnect(uri.host, port)
+          fallbackTask = uri.scheme == 'https'
+              ? await SecureSocket.startConnect(
+                  uri.host,
+                  port,
+                  supportedProtocols: const ['http/1.1'],
+                )
               : await Socket.startConnect(uri.host, port);
           if (cancelled || won) {
             cancelTaskSafely(fallbackTask);
             return;
           }
           activeTasks.add(fallbackTask);
-          var fbAccepted = false;
-          unawaited(
-            fallbackTask.socket.then(
-              (s) {
-                if (!fbAccepted) {
-                  try {
-                    s.destroy();
-                  } catch (_) {}
-                }
-              },
-              onError: (_) {},
-            ),
+          final sock = await fallbackTask.socket.timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {
+              final t = fallbackTask;
+              if (t != null) {
+                activeTasks.remove(t);
+                cancelTaskSafely(t);
+              }
+              throw TimeoutException(
+                'Fallback connect timed out',
+                const Duration(seconds: 5),
+              );
+            },
           );
-          final sock = await fallbackTask.socket;
-          fbAccepted = true;
           activeTasks.remove(fallbackTask);
+          fallbackTask = null;
           if (cancelled || won) {
             sock.destroy();
             return;
@@ -345,6 +354,10 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
           cleanupAllExcept(sock);
           if (!completer.isCompleted) completer.complete(sock);
         } catch (e) {
+          if (fallbackTask != null) {
+            activeTasks.remove(fallbackTask);
+            cancelTaskSafely(fallbackTask);
+          }
           if (!completer.isCompleted) {
             completer.completeError(lastErr ?? e);
           }
@@ -367,21 +380,18 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
             return;
           }
           activeTasks.add(task);
-          var rawAccepted = false;
-          unawaited(
-            task.socket.then(
-              (s) {
-                if (!rawAccepted) {
-                  try {
-                    s.destroy();
-                  } catch (_) {}
-                }
-              },
-              onError: (_) {},
-            ),
+          final raw = await task.socket.timeout(
+            perAttemptTimeout,
+            onTimeout: () {
+              activeTasks.remove(task);
+              myTask = null;
+              cancelTaskSafely(task);
+              throw TimeoutException(
+                'TCP connect timed out',
+                perAttemptTimeout,
+              );
+            },
           );
-          final raw = await task.socket.timeout(perAttemptTimeout);
-          rawAccepted = true;
           activeTasks.remove(task);
           myTask = null;
 
@@ -396,25 +406,34 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
             activeRawSockets.add(raw);
             final remainingMs = (perAttemptTimeout.inMilliseconds -
                     sw.elapsedMilliseconds)
-                .clamp(600, perAttemptTimeout.inMilliseconds);
-            final secureFuture = SecureSocket.secure(raw, host: uri.host);
-            var securedAccepted = false;
-            unawaited(
-              secureFuture.then(
-                (s) {
-                  if (!securedAccepted) {
-                    try {
-                      s.destroy();
-                    } catch (_) {}
-                  }
-                },
-                onError: (_) {},
-              ),
+                .clamp(900, perAttemptTimeout.inMilliseconds);
+            final tlsTimeout = Duration(milliseconds: remainingMs);
+            final secureFuture = SecureSocket.secure(
+              raw,
+              host: uri.host,
+              supportedProtocols: const ['http/1.1'],
             );
             final secured = await secureFuture.timeout(
-              Duration(milliseconds: remainingMs),
+              tlsTimeout,
+              onTimeout: () {
+                unawaited(
+                  secureFuture.then(
+                    (s) {
+                      try {
+                        s.destroy();
+                      } catch (_) {}
+                    },
+                    onError: (_) {},
+                  ),
+                );
+                activeRawSockets.remove(raw);
+                myRaw = null;
+                try {
+                  raw.destroy();
+                } catch (_) {}
+                throw TimeoutException('TLS handshake timed out', tlsTimeout);
+              },
             );
-            securedAccepted = true;
             activeRawSockets.remove(raw);
             myRaw = null;
             finalSocket = secured;
@@ -460,17 +479,14 @@ ConnectionTask<Socket> raceHappyEyeballsConnect({
     }
 
     scheduleNext = () {
+      staggerTimer?.cancel();
+      staggerTimer = null;
       if (won || cancelled || completer.isCompleted) return;
       if (nextIndex >= candidates.length) return;
       final ip = candidates[nextIndex++];
       launchAttempt(ip);
       if (nextIndex < candidates.length) {
-        late Timer t;
-        t = Timer(staggerDelay, () {
-          timers.remove(t);
-          scheduleNext();
-        });
-        timers.add(t);
+        staggerTimer = Timer(staggerDelay, scheduleNext);
       }
     };
 

@@ -116,7 +116,7 @@ class NetworkMonitor {
       }
 
       final validAddrs = nic.addresses
-          .map((a) => a.trim())
+          .map((a) => a.trim().split('%').first)
           .where((a) =>
               a.isNotEmpty &&
               !a.startsWith('127.') &&

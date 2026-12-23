@@ -47,6 +47,7 @@ class CfCidr {
 
   static const List<String> _knownCloudflareSuffixes = [
     'jmdanjonproxy.vip',
+    'jmdanjonproxy.xyz',
     'jmapiproxy1.cc',
     'jmapiproxy2.cc',
     'jmapiproxy3.cc',

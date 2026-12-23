@@ -11,7 +11,7 @@ Future<CfIpProbeResult> probeCloudflareIpIo(
   String ip,
   String probeHost,
   String probePath, {
-  Duration timeout = const Duration(milliseconds: 2400),
+  Duration timeout = const Duration(milliseconds: 3000),
 }) async {
   final sw = Stopwatch()..start();
   Socket? raw;
@@ -22,22 +22,31 @@ Future<CfIpProbeResult> probeCloudflareIpIo(
       return CfIpProbeResult(ip: ip, ok: false, latencyMs: 9999);
     }
     raw = await Socket.connect(addr, 443, timeout: timeout);
-    final secureFuture = SecureSocket.secure(raw, host: probeHost);
-    var securedAccepted = false;
-    unawaited(
-      secureFuture.then(
-        (s) {
-          if (!securedAccepted) {
-            try {
-              s.destroy();
-            } catch (_) {}
-          }
-        },
-        onError: (_) {},
-      ),
+    final rawSock = raw;
+    final secureFuture = SecureSocket.secure(
+      rawSock,
+      host: probeHost,
+      supportedProtocols: const ['http/1.1'],
     );
-    tls = await secureFuture.timeout(timeout);
-    securedAccepted = true;
+    tls = await secureFuture.timeout(
+      timeout,
+      onTimeout: () {
+        unawaited(
+          secureFuture.then(
+            (s) {
+              try {
+                s.destroy();
+              } catch (_) {}
+            },
+            onError: (_) {},
+          ),
+        );
+        try {
+          rawSock.destroy();
+        } catch (_) {}
+        throw TimeoutException('CF probe TLS timed out', timeout);
+      },
+    );
     raw = null;
 
     final req = 'HEAD $probePath HTTP/1.1\r\n'

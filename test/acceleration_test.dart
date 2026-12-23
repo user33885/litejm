@@ -903,13 +903,35 @@ void main() {
       );
     });
 
-    test('raceHappyEyeballsConnect beats stalled primary after stagger delay and cleans up on cancel', () async {
-      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(server.close);
-      server.listen((sock) {
-        sock.destroy();
+    test('raceHappyEyeballsConnect returns live usable sockets across happy path, stagger failover, fallback, and cancel', () async {
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(httpServer.close);
+      httpServer.listen((HttpRequest req) async {
+        req.response.statusCode = 200;
+        req.response.write('LIVE_SOCKET_OK:${req.uri.path}');
+        await req.response.close();
       });
 
+      Future<String> readHttpResponse(Socket sock, String path) async {
+        sock.write('GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
+        await sock.flush();
+        final resp = await utf8.decoder.bind(sock).join();
+        sock.destroy();
+        return resp;
+      }
+
+      // 1. Happy path: direct candidate connects and transmits full HTTP 200 body.
+      final directTask = raceHappyEyeballsConnect(
+        uri: Uri.parse('http://127.0.0.1:${httpServer.port}/direct'),
+        candidates: [InternetAddress.loopbackIPv4],
+        port: httpServer.port,
+        allowSystemFallback: false,
+      );
+      final directBody = await readHttpResponse(await directTask.socket, '/direct');
+      expect(directBody, contains('200 OK'));
+      expect(directBody, contains('LIVE_SOCKET_OK:/direct'));
+
+      // 2. Stalled primary beaten by secondary after stagger delay, and winning socket is live & usable!
       final blackholeIp = InternetAddress('104.21.1.1');
       final fastIp = InternetAddress('104.18.4.250');
       var blackholeCancelled = false;
@@ -935,9 +957,9 @@ void main() {
       final winners = <String>[];
       final sw = Stopwatch()..start();
       final task = raceHappyEyeballsConnect(
-        uri: Uri.parse('http://test.local:${server.port}/'),
+        uri: Uri.parse('http://test.local:${httpServer.port}/stagger'),
         candidates: [blackholeIp, fastIp],
-        port: server.port,
+        port: httpServer.port,
         staggerDelay: const Duration(milliseconds: 80),
         perAttemptTimeout: const Duration(milliseconds: 1800),
         allowSystemFallback: false,
@@ -945,15 +967,42 @@ void main() {
         onCandidateSuccess: (ip, _) => winners.add(ip.address),
       );
 
-      final socket = await task.socket;
+      final staggerBody = await readHttpResponse(await task.socket, '/stagger');
       sw.stop();
-      socket.destroy();
 
+      expect(staggerBody, contains('LIVE_SOCKET_OK:/stagger'));
       expect(winners, [fastIp.address]);
       expect(blackholeCancelled, isTrue);
-      expect(sw.elapsedMilliseconds, lessThan(1000));
+      expect(sw.elapsedMilliseconds, lessThan(1200));
 
-      // Verify cancelling an in-flight connect task completes cleanly with SocketException
+      // 3. All candidates fail -> system fallback connects to 127.0.0.1 and transfers live HTTP body!
+      final fallbackTask = raceHappyEyeballsConnect(
+        uri: Uri.parse('http://127.0.0.1:${httpServer.port}/fallback'),
+        candidates: [blackholeIp],
+        port: httpServer.port,
+        staggerDelay: const Duration(milliseconds: 40),
+        perAttemptTimeout: const Duration(milliseconds: 120),
+        allowSystemFallback: true,
+        connectFn: scriptedConnect,
+      );
+      final fallbackBody = await readHttpResponse(await fallbackTask.socket, '/fallback');
+      expect(fallbackBody, contains('LIVE_SOCKET_OK:/fallback'));
+
+      // 4. Real Dio HttpClient using raceHappyEyeballsConnect + JmHttpClient.resetConnectionPool().
+      final realHttp = JmHttpClient(
+        proxyAddress: '',
+        dohProviderName: 'system',
+        cfOptimizeEnabled: false,
+      );
+      final resp1 = await realHttp.getText('http://127.0.0.1:${httpServer.port}/dio1');
+      expect(resp1.statusCode, 200);
+      expect(resp1.data, 'LIVE_SOCKET_OK:/dio1');
+      realHttp.resetConnectionPool();
+      final resp2 = await realHttp.getText('http://127.0.0.1:${httpServer.port}/dio2');
+      expect(resp2.statusCode, 200);
+      expect(resp2.data, 'LIVE_SOCKET_OK:/dio2');
+
+      // 5. Cancelling an in-flight connect task completes cleanly with SocketException
       // and cancels the stalled underlying attempt.
       blackholeCancelled = false;
       final cancelTask = raceHappyEyeballsConnect(
