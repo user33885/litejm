@@ -230,8 +230,7 @@
   }
 
   function fetchLiveManifest() {
-    var ts = Math.floor(Date.now() / 60000);
-    fetch('/manifest.json?t=' + ts, { headers: { Accept: 'application/json' } })
+    fetch('/manifest.json', { headers: { Accept: 'application/json' } })
       .then(function (resp) {
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         return resp.json();
@@ -260,6 +259,11 @@
     if (!modal) return;
 
     function openModal() {
+      var qrImg = document.getElementById('group-qr-img');
+      if (qrImg && !qrImg.getAttribute('src')) {
+        var dataSrc = qrImg.getAttribute('data-src');
+        if (dataSrc) qrImg.setAttribute('src', dataSrc);
+      }
       modal.hidden = false;
       document.body.style.overflow = 'hidden';
       if (closeBtn) closeBtn.focus();
@@ -286,5 +290,5 @@
   applySmartCta(latestManifest);
   initCopyButtons();
   initGroupModal();
-  fetchLiveManifest();
+  setTimeout(fetchLiveManifest, 120);
 })();
