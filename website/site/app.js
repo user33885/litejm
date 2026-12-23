@@ -2,12 +2,12 @@
   'use strict';
 
   var shaMap = {
-    android_arm64: '216c6e69b809202cbf6bd87d1ecdde4bc96163f03a340f3c43ef6f6a718604c0',
-    android_universal: 'bda5dc542204eb480cf68b49e56edd75743a914db939f2194bdb96934492c4d4',
-    windows_setup: '784bc01ccfae53dbd08089a86113c30df35df76127afb977bdf6ff45f79c5931',
-    windows_portable: '0a92a98b41716712e1120c44863ffcf9a8278bb14409f9ddf91e8e5eaf7c88c7',
-    ios_unsigned: '8c4a09ca725bf35055e8759e086f775122ed5661022c468c8d35c7a5fff26b32',
-    ohos_unsigned: '55bb7659e8e1eb0681827f1791a6dc96a2cdffad6ac43972df9cc0bd6738a1aa'
+    android_arm64: '96d9ff3601a8867308142af19141cf294842179bdd0e36d0c2895445e89d1fe5',
+    android_universal: 'ad726dcd964ff41098073006da8e08c20c1c578f92965c53be901056169e776a',
+    windows_setup: '68154db9d11fe3cd75d5fe4fd87d777fbb6f6b3cb5eda7c73cbf1321e2c74872',
+    windows_portable: 'f1808f32d78c8178021fabf5778e9dc2db0c1a64bdb12142b4a45c7f6591a4b9',
+    ios_unsigned: '1576036bce2cd5827d7565426c2a08f55353f6fe957721a234da5e17aafdc069',
+    ohos_unsigned: '5e4fc27128067925fdf39296ddc4f30e3c8095ebc42662fb7d468772d3e79ad0'
   };
 
   var shaLabels = {
@@ -103,7 +103,7 @@
     var hint = document.getElementById('smart-download-hint');
     if (!btn || !label || !hint) return;
 
-    var ver = (manifest && manifest.latestVersion) ? manifest.latestVersion : '1.2.0';
+    var ver = (manifest && manifest.latestVersion) ? manifest.latestVersion : '1.2.1';
     var dl = (manifest && manifest.downloads) ? manifest.downloads : {};
 
     var map = {
