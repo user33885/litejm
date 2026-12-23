@@ -2,12 +2,12 @@
   'use strict';
 
   var shaMap = {
-    android_arm64: 'f05945ae2983a14e1c6e187cadbae02ba1b08c9b154d3a35532c75f51da9799d',
-    android_universal: '3ae5d36f8a3b124e9dd90ec2b4138e1b0aff306e4e44473c2f319a5d75c72853',
-    windows_setup: '2c9f0fd64e1fa6bf72302260097dec6dbe1b27bc86b095c31a74c6bde42c287a',
-    windows_portable: 'f362013dea19fa4f59954efb97b160b46b7844ba4e3b4ce204438897acf79708',
-    ios_unsigned: '6b5558bb7a0177195e68533573a141ce5efc71667b586df659c16bb7b83e5755',
-    ohos_unsigned: '39cb3b3eae56e3b76c97deaf879cdb8db86cd4625d5102bc0dfa7568d7030890'
+    android_arm64: '216c6e69b809202cbf6bd87d1ecdde4bc96163f03a340f3c43ef6f6a718604c0',
+    android_universal: 'bda5dc542204eb480cf68b49e56edd75743a914db939f2194bdb96934492c4d4',
+    windows_setup: '784bc01ccfae53dbd08089a86113c30df35df76127afb977bdf6ff45f79c5931',
+    windows_portable: '0a92a98b41716712e1120c44863ffcf9a8278bb14409f9ddf91e8e5eaf7c88c7',
+    ios_unsigned: '8c4a09ca725bf35055e8759e086f775122ed5661022c468c8d35c7a5fff26b32',
+    ohos_unsigned: '55bb7659e8e1eb0681827f1791a6dc96a2cdffad6ac43972df9cc0bd6738a1aa'
   };
 
   var shaLabels = {
@@ -103,7 +103,7 @@
     var hint = document.getElementById('smart-download-hint');
     if (!btn || !label || !hint) return;
 
-    var ver = (manifest && manifest.latestVersion) ? manifest.latestVersion : '1.1.0';
+    var ver = (manifest && manifest.latestVersion) ? manifest.latestVersion : '1.2.0';
     var dl = (manifest && manifest.downloads) ? manifest.downloads : {};
 
     var map = {
@@ -117,7 +117,7 @@
         key: 'windows_setup',
         text: '下载 Windows 版',
         file: 'LiteJM-v' + ver + '-windows-x64-setup.exe',
-        defaultSize: '13.0 MB'
+        defaultSize: '13.1 MB'
       },
       ios: {
         key: 'ios_unsigned',
@@ -129,7 +129,7 @@
         key: 'ohos_unsigned',
         text: '下载鸿蒙 NEXT 版',
         file: 'LiteJM-v' + ver + '-ohos-unsigned.hap',
-        defaultSize: '28.6 MB'
+        defaultSize: '28.7 MB'
       }
     };
 

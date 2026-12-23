@@ -1,85 +1,94 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "1.1.0",
-  "buildNumber": 2,
+  "latestVersion": "1.2.0",
+  "buildNumber": 3,
   "minSupportedBuild": 1,
   "forceUpdate": false,
-  "publishedAt": "2026-12-22T09:55:28Z",
-  "title": "LiteJM v1.1.0",
+  "publishedAt": "2026-12-23T09:45:01Z",
+  "title": "LiteJM v1.2.0",
   "changelog": [
-    "全平台覆盖：正式新增 iOS (IPA) 与 HarmonyOS NEXT (HAP) 构建产物",
-    "国内直连加速：默认开启 DoH 加密解析、Top-3 并发握手、2.2s 对冲竞速与节点健康度持久化",
-    "阅读体验升级：列表与详情 SWR 快照秒开、详情页抢跑预热、阅读器分级调度与预解码纹理池",
-    "支持 SOCKS5/HTTP 代理与自定义图床反代，默认关闭封面隐私遮罩",
-    "我的页面新增「加入群聊」与「开源地址」入口"
+    "新增 Cloudflare 优选直连：多网段 Anycast 实测优选与跨网段容错，显著改善联通等蜂窝流量加载卡顿",
+    "升级双栈 DoH (IPv4 + IPv6) 与 Happy Eyeballs 并发建连，避免单个慢节点拖慢页面加载",
+    "新增 Wi-Fi / 蜂窝网络自动识别：切网自动重置连接池与 DNS、隔离线路评分，并自适应调节图床并发",
+    "优化默认图床跨 IP 池排序，收紧图片对冲抢跑延迟至 1.5s，支持在设置页查看与一键重新优选"
   ],
   "downloads": {
     "android_arm64": {
-      "url": "https://ota.litejm.top/releases/v1.1.0/LiteJM-v1.1.0-android-arm64.apk",
+      "url": "https://ota.litejm.top/releases/v1.2.0/LiteJM-v1.2.0-android-arm64.apk",
       "fallbackUrls": [
-        "https://litejm.top/releases/v1.1.0/LiteJM-v1.1.0-android-arm64.apk",
-        "https://litejm.liteserver0721.top/releases/v1.1.0/LiteJM-v1.1.0-android-arm64.apk",
-        "https://github.com/user33885/litejm/releases/download/v1.1.0/LiteJM-v1.1.0-android-arm64.apk"
+        "https://litejm.top/releases/v1.2.0/LiteJM-v1.2.0-android-arm64.apk",
+        "https://litejm.liteserver0721.top/releases/v1.2.0/LiteJM-v1.2.0-android-arm64.apk",
+        "https://github.com/user33885/litejm/releases/download/v1.2.0/LiteJM-v1.2.0-android-arm64.apk"
       ],
-      "sha256": "f05945ae2983a14e1c6e187cadbae02ba1b08c9b154d3a35532c75f51da9799d",
-      "size": 22677053
+      "sha256": "216c6e69b809202cbf6bd87d1ecdde4bc96163f03a340f3c43ef6f6a718604c0",
+      "size": 22677137
     },
     "android_universal": {
-      "url": "https://ota.litejm.top/releases/v1.1.0/LiteJM-v1.1.0-android.apk",
+      "url": "https://ota.litejm.top/releases/v1.2.0/LiteJM-v1.2.0-android.apk",
       "fallbackUrls": [
-        "https://litejm.top/releases/v1.1.0/LiteJM-v1.1.0-android.apk",
-        "https://litejm.liteserver0721.top/releases/v1.1.0/LiteJM-v1.1.0-android.apk",
-        "https://github.com/user33885/litejm/releases/download/v1.1.0/LiteJM-v1.1.0-android.apk"
+        "https://litejm.top/releases/v1.2.0/LiteJM-v1.2.0-android.apk",
+        "https://litejm.liteserver0721.top/releases/v1.2.0/LiteJM-v1.2.0-android.apk",
+        "https://github.com/user33885/litejm/releases/download/v1.2.0/LiteJM-v1.2.0-android.apk"
       ],
-      "sha256": "3ae5d36f8a3b124e9dd90ec2b4138e1b0aff306e4e44473c2f319a5d75c72853",
-      "size": 59925447
+      "sha256": "bda5dc542204eb480cf68b49e56edd75743a914db939f2194bdb96934492c4d4",
+      "size": 60072991
     },
     "windows_portable": {
-      "url": "https://ota.litejm.top/releases/v1.1.0/LiteJM-v1.1.0-windows-x64-portable.zip",
+      "url": "https://ota.litejm.top/releases/v1.2.0/LiteJM-v1.2.0-windows-x64-portable.zip",
       "fallbackUrls": [
-        "https://litejm.top/releases/v1.1.0/LiteJM-v1.1.0-windows-x64-portable.zip",
-        "https://litejm.liteserver0721.top/releases/v1.1.0/LiteJM-v1.1.0-windows-x64-portable.zip",
-        "https://github.com/user33885/litejm/releases/download/v1.1.0/LiteJM-v1.1.0-windows-x64-portable.zip"
+        "https://litejm.top/releases/v1.2.0/LiteJM-v1.2.0-windows-x64-portable.zip",
+        "https://litejm.liteserver0721.top/releases/v1.2.0/LiteJM-v1.2.0-windows-x64-portable.zip",
+        "https://github.com/user33885/litejm/releases/download/v1.2.0/LiteJM-v1.2.0-windows-x64-portable.zip"
       ],
-      "sha256": "f362013dea19fa4f59954efb97b160b46b7844ba4e3b4ce204438897acf79708",
-      "size": 15272374
+      "sha256": "0a92a98b41716712e1120c44863ffcf9a8278bb14409f9ddf91e8e5eaf7c88c7",
+      "size": 15308295
     },
     "windows_setup": {
-      "url": "https://ota.litejm.top/releases/v1.1.0/LiteJM-v1.1.0-windows-x64-setup.exe",
+      "url": "https://ota.litejm.top/releases/v1.2.0/LiteJM-v1.2.0-windows-x64-setup.exe",
       "fallbackUrls": [
-        "https://litejm.top/releases/v1.1.0/LiteJM-v1.1.0-windows-x64-setup.exe",
-        "https://litejm.liteserver0721.top/releases/v1.1.0/LiteJM-v1.1.0-windows-x64-setup.exe",
-        "https://github.com/user33885/litejm/releases/download/v1.1.0/LiteJM-v1.1.0-windows-x64-setup.exe"
+        "https://litejm.top/releases/v1.2.0/LiteJM-v1.2.0-windows-x64-setup.exe",
+        "https://litejm.liteserver0721.top/releases/v1.2.0/LiteJM-v1.2.0-windows-x64-setup.exe",
+        "https://github.com/user33885/litejm/releases/download/v1.2.0/LiteJM-v1.2.0-windows-x64-setup.exe"
       ],
-      "sha256": "2c9f0fd64e1fa6bf72302260097dec6dbe1b27bc86b095c31a74c6bde42c287a",
-      "size": 13662731
+      "sha256": "784bc01ccfae53dbd08089a86113c30df35df76127afb977bdf6ff45f79c5931",
+      "size": 13688635
     },
     "ios_unsigned": {
-      "url": "https://ota.litejm.top/releases/v1.1.0/LiteJM-v1.1.0-ios-unsigned.ipa",
+      "url": "https://ota.litejm.top/releases/v1.2.0/LiteJM-v1.2.0-ios-unsigned.ipa",
       "fallbackUrls": [
-        "https://litejm.top/releases/v1.1.0/LiteJM-v1.1.0-ios-unsigned.ipa",
-        "https://litejm.liteserver0721.top/releases/v1.1.0/LiteJM-v1.1.0-ios-unsigned.ipa",
-        "https://github.com/user33885/litejm/releases/download/v1.1.0/LiteJM-v1.1.0-ios-unsigned.ipa"
+        "https://litejm.top/releases/v1.2.0/LiteJM-v1.2.0-ios-unsigned.ipa",
+        "https://litejm.liteserver0721.top/releases/v1.2.0/LiteJM-v1.2.0-ios-unsigned.ipa",
+        "https://github.com/user33885/litejm/releases/download/v1.2.0/LiteJM-v1.2.0-ios-unsigned.ipa"
       ],
-      "sha256": "6b5558bb7a0177195e68533573a141ce5efc71667b586df659c16bb7b83e5755",
-      "size": 12902270
+      "sha256": "8c4a09ca725bf35055e8759e086f775122ed5661022c468c8d35c7a5fff26b32",
+      "size": 12941633
     },
     "ohos_unsigned": {
-      "url": "https://ota.litejm.top/releases/v1.1.0/LiteJM-v1.1.0-ohos-unsigned.hap",
+      "url": "https://ota.litejm.top/releases/v1.2.0/LiteJM-v1.2.0-ohos-unsigned.hap",
       "fallbackUrls": [
-        "https://litejm.top/releases/v1.1.0/LiteJM-v1.1.0-ohos-unsigned.hap",
-        "https://litejm.liteserver0721.top/releases/v1.1.0/LiteJM-v1.1.0-ohos-unsigned.hap",
-        "https://github.com/user33885/litejm/releases/download/v1.1.0/LiteJM-v1.1.0-ohos-unsigned.hap"
+        "https://litejm.top/releases/v1.2.0/LiteJM-v1.2.0-ohos-unsigned.hap",
+        "https://litejm.liteserver0721.top/releases/v1.2.0/LiteJM-v1.2.0-ohos-unsigned.hap",
+        "https://github.com/user33885/litejm/releases/download/v1.2.0/LiteJM-v1.2.0-ohos-unsigned.hap"
       ],
-      "sha256": "39cb3b3eae56e3b76c97deaf879cdb8db86cd4625d5102bc0dfa7568d7030890",
-      "size": 30018107
+      "sha256": "55bb7659e8e1eb0681827f1791a6dc96a2cdffad6ac43972df9cc0bd6738a1aa",
+      "size": 30100131
     }
   },
   "hotConfig": {
-    "configVersion": 2,
+    "configVersion": 3,
     "appVersionOverride": "",
     "extraApiDomains": [],
     "extraImageDomains": [],
+    "extraCloudflareIps": [
+      "104.18.4.250",
+      "104.26.13.31",
+      "141.101.120.15",
+      "188.114.96.3",
+      "162.159.137.42",
+      "104.24.10.50",
+      "172.67.67.186",
+      "104.21.87.166"
+    ],
     "notice": {
       "id": "",
       "title": "",
