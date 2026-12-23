@@ -102,7 +102,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     } else if (next.stage == UpdateStage.error && next.errorMessage != null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(next.errorMessage!)));
-    } else {
+    } else if (next.stage == UpdateStage.upToDate) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已是最新版本')),
       );
@@ -544,6 +544,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       UpdateStage.verifying => '校验安装包...',
       UpdateStage.installing => '正在安装...',
       UpdateStage.restarting => '正在重启...',
+      UpdateStage.permissionRequired => '等待授予安装权限',
       UpdateStage.available => '发现新版本 v$latestVer',
       UpdateStage.upToDate => '已是最新版本',
       UpdateStage.error => '检查失败',

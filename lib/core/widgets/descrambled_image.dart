@@ -36,6 +36,7 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
   bool _loading = true;
   String? _error;
   CancelToken? _cancelToken;
+  int _loadGen = 0;
 
   @override
   void initState() {
@@ -51,6 +52,7 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
     if (oldWidget.photoId != widget.photoId ||
         oldWidget.imageName != widget.imageName ||
         oldWidget.scrambleId != widget.scrambleId) {
+      _loadGen++;
       _cancelToken?.cancel();
       _disposeImage();
       if (_tryHydrateFromPool()) {
@@ -63,6 +65,7 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
 
   @override
   void dispose() {
+    _loadGen++;
     _cancelToken?.cancel();
     _disposeImage();
     super.dispose();
@@ -91,6 +94,8 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
   }
 
   Future<void> _loadAndDecode() async {
+    final gen = ++_loadGen;
+    _cancelToken?.cancel();
     if (_tryHydrateFromPool()) {
       if (mounted) setState(() {});
       return;
@@ -104,30 +109,35 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
     final cache = ref.read(imageByteCacheProvider);
     final api = ref.read(jmApiClientProvider);
     final pool = ref.read(decodedImagePoolProvider);
-    final cacheKey = 'photo_${widget.photoId}_${widget.imageName}';
+    final photoId = widget.photoId;
+    final imageName = widget.imageName;
+    final scrambleId = widget.scrambleId;
+    final pageIndex = widget.pageIndex;
+    final cacheKey = 'photo_${photoId}_$imageName';
     final token = CancelToken();
     _cancelToken = token;
 
     try {
       var bytes = await cache.read(cacheKey);
+      if (!mounted || gen != _loadGen || token.isCancelled) return;
       if (bytes == null) {
         bytes = await api.downloadImageBytes(
-          relativePath: '/media/photos/${widget.photoId}/${widget.imageName}',
+          relativePath: '/media/photos/$photoId/$imageName',
           cancelToken: token,
           priority: ImageLoadPriority.high,
         );
         await cache.write(cacheKey, bytes);
       }
-      if (!mounted || token.isCancelled) return;
+      if (!mounted || gen != _loadGen || token.isCancelled) return;
 
       final entry = await pool.decodeAndAcquireClone(
-        photoId: widget.photoId,
-        imageName: widget.imageName,
-        scrambleId: widget.scrambleId,
+        photoId: photoId,
+        imageName: imageName,
+        scrambleId: scrambleId,
         bytes: bytes,
       );
 
-      if (!mounted || token.isCancelled) {
+      if (!mounted || gen != _loadGen || token.isCancelled) {
         entry?.image.dispose();
         return;
       }
@@ -135,7 +145,7 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
       if (entry == null) {
         setState(() {
           _loading = false;
-          _error = '第 ${widget.pageIndex + 1} 页解码失败';
+          _error = '第 ${pageIndex + 1} 页解码失败';
         });
         return;
       }
@@ -147,10 +157,10 @@ class _DescrambledPageViewState extends ConsumerState<DescrambledPageView> {
         _loading = false;
       });
     } catch (_) {
-      if (!mounted || token.isCancelled) return;
+      if (!mounted || gen != _loadGen || token.isCancelled) return;
       setState(() {
         _loading = false;
-        _error = '第 ${widget.pageIndex + 1} 页加载失败';
+        _error = '第 ${pageIndex + 1} 页加载失败';
       });
     }
   }

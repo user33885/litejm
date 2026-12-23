@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -332,7 +333,7 @@ void main() {
         cfOpt,
       );
 
-      // 1. Silent startup check applies hot-config & increments popup nonce
+      // 1. Silent startup check applies hot-config & increments popup nonce immediately
       await notifier.checkForUpdates(silent: true);
       expect(notifier.state.hasUpdate, isTrue);
       expect(notifier.state.pendingPopupNonce, 1);
@@ -342,6 +343,7 @@ void main() {
       expect(cfOpt.allCandidateIps, isNot(contains('198.41.200.13')));
       expect(dm.appVersion, '2.1.20');
       expect(notifier.state.hotConfig.uiOverrides.brandTitle, 'LiteJM+');
+      await notifier.pendingHotAssetSync;
       expect(notifier.state.hotAssetBytes['app_icon'], hotIconBytes);
 
       // 2. Ignoring this version prevents silent startup re-popup
@@ -367,6 +369,80 @@ void main() {
       expect(preserved.length, 1);
       expect(preserved.first.albumId, '287234');
       expect(preserved.first.pageIndex, 12);
+    });
+
+    test('concurrent checkForUpdates calls coalesce and slow hot assets never block check', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await LocalStore.create();
+      final tmp = await Directory.systemTemp.createTemp('litejm_upd_coalesce_');
+      addTearDown(() => tmp.delete(recursive: true));
+
+      final hotAssetGate = Completer<void>();
+      var manifestCalls = 0;
+
+      final manifestJson = jsonEncode({
+        'schemaVersion': 1,
+        'latestVersion': '9.2.0',
+        'buildNumber': 92,
+        'downloads': {
+          'android_arm64': {
+            'url': 'https://litejm.top/releases/v9.2.0/app.apk',
+            'sha256': '',
+            'size': 1024,
+          },
+        },
+        'hotConfig': {
+          'configVersion': 6,
+          'assets': {
+            'app_icon': {
+              'url': 'https://litejm.top/site/icon-192.png',
+              'sha256': '',
+            },
+          },
+        },
+      });
+
+      final dio = Dio();
+      dio.httpClientAdapter = _FakeHttpAdapter((opts) async {
+        if (opts.uri.path.endsWith('/manifest.json')) {
+          manifestCalls++;
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          return ResponseBody.fromString(manifestJson, 200);
+        }
+        // Stall hot asset until released after checkForUpdates already returned.
+        await hotAssetGate.future;
+        return ResponseBody.fromBytes(Uint8List.fromList([1, 2, 3, 4]), 200);
+      });
+
+      final httpClient = JmHttpClient();
+      final dm = DomainManager(httpClient: httpClient);
+      final service = UpdateService(
+        dio: dio,
+        manifestUrls: const ['https://litejm.top/manifest.json'],
+      );
+      final installer = _FakeInstaller(tmp);
+      final cfOpt = CloudflareIpOptimizerCore(
+        seedIps: const ['141.101.120.15'],
+        probeFn: (ip, host, path) async =>
+            CfIpProbeResult(ip: ip, ok: true, latencyMs: 80, statusCode: 200),
+      );
+      final settingsNotifier = SettingsNotifier(store, httpClient, dm, service, cfOpt);
+      final notifier = UpdateNotifier(store, service, installer, dm, settingsNotifier, cfOpt);
+
+      // Fire two concurrent checks: both must await the same request and return
+      // immediately even though hotAssetGate is still blocked.
+      await Future.wait([
+        notifier.checkForUpdates(silent: true),
+        notifier.checkForUpdates(silent: false),
+      ]).timeout(const Duration(seconds: 2));
+
+      expect(manifestCalls, 1);
+      expect(notifier.state.stage, UpdateStage.available);
+      expect(notifier.state.hasUpdate, isTrue);
+
+      hotAssetGate.complete();
+      await notifier.pendingHotAssetSync;
+      expect(notifier.state.hotAssetBytes['app_icon'], Uint8List.fromList([1, 2, 3, 4]));
     });
   });
 }

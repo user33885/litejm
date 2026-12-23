@@ -12,10 +12,14 @@ class PromoteListPage extends ConsumerStatefulWidget {
     super.key,
     required this.promoteId,
     required this.title,
+    this.sectionType = '',
+    this.slug = '',
   });
 
   final String promoteId;
   final String title;
+  final String sectionType;
+  final String slug;
 
   @override
   ConsumerState<PromoteListPage> createState() => _PromoteListPageState();
@@ -28,6 +32,13 @@ class _PromoteListPageState extends ConsumerState<PromoteListPage> {
   int _page = 1;
   bool _hasMore = true;
   String? _error;
+  int _requestSeq = 0;
+
+  bool get _usesCategoryFilter {
+    final t = widget.sectionType.trim().toLowerCase();
+    return (t == 'category_id' || t == 'not_in_category_id') &&
+        widget.slug.trim().isNotEmpty;
+  }
 
   @override
   void initState() {
@@ -41,36 +52,47 @@ class _PromoteListPageState extends ConsumerState<PromoteListPage> {
         _loading = true;
         _error = null;
         _page = 1;
+        _hasMore = true;
       });
     } else {
       if (_loadingMore || !_hasMore) return;
       setState(() => _loadingMore = true);
     }
 
+    final reqSeq = ++_requestSeq;
     final targetPage = refresh ? 1 : _page + 1;
     try {
-      final res = await ref.read(jmApiClientProvider).getPromoteList(
-            id: widget.promoteId,
-            page: targetPage,
-          );
-      if (!mounted) return;
+      final api = ref.read(jmApiClientProvider);
+      final res = _usesCategoryFilter
+          ? await api.getCategoriesFilter(
+              category: widget.slug.trim(),
+              orderBy: 'mr',
+              time: 'a',
+              page: targetPage,
+            )
+          : await api.getPromoteList(
+              id: widget.promoteId,
+              page: targetPage,
+            );
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
+        var hasMore = res.hasMore;
         if (refresh) {
           _items = res.items;
         } else {
           final existing = _items.map((e) => e.id).toSet();
-          _items = [
-            ..._items,
-            ...res.items.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              res.items.where((e) => !existing.contains(e.id)).toList();
+          _items = [..._items, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
         }
         _page = targetPage;
-        _hasMore = res.hasMore;
+        _hasMore = hasMore;
         _loading = false;
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
         if (refresh) _error = e.toString();
         _loading = false;
@@ -92,7 +114,14 @@ class _PromoteListPageState extends ConsumerState<PromoteListPage> {
                   message: _error!,
                   onRetry: () => _load(refresh: true),
                 )
-              : LayoutBuilder(
+              : _items.isEmpty
+                  ? EmptyStateView(
+                      icon: Icons.auto_stories_outlined,
+                      title: '暂无内容',
+                      actionLabel: '刷新',
+                      onAction: () => _load(refresh: true),
+                    )
+                  : LayoutBuilder(
                   builder: (context, constraints) {
                     final cols = responsiveComicColumns(constraints.maxWidth);
                     return RefreshIndicator(

@@ -103,8 +103,30 @@ class _HistoryTab extends ConsumerWidget {
                 ),
               ),
               TextButton(
-                onPressed: () =>
-                    ref.read(readingHistoryProvider.notifier).clearAll(),
+                onPressed: () async {
+                  final historyNotifier =
+                      ref.read(readingHistoryProvider.notifier);
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('清空阅读历史'),
+                      content: const Text('确定清空全部本地阅读记录吗？'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          child: const Text('取消'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.of(ctx).pop(true),
+                          child: const Text('清空'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true) {
+                    await historyNotifier.clearAll();
+                  }
+                },
                 child: const Text('清空'),
               ),
             ],
@@ -251,6 +273,7 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
   bool _loading = false;
   bool _loadingMore = false;
   String? _error;
+  int _requestSeq = 0;
 
   @override
   bool get wantKeepAlive => true;
@@ -273,12 +296,14 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
         _loading = true;
         _error = null;
         _page = 1;
+        _hasMore = false;
       });
     } else {
       if (_loadingMore || !_hasMore) return;
       setState(() => _loadingMore = true);
     }
 
+    final reqSeq = ++_requestSeq;
     final targetPage = refresh ? 1 : _page + 1;
     try {
       final res = await ref.read(jmApiClientProvider).getFavorites(
@@ -286,26 +311,27 @@ class _CloudFavoritesTabState extends ConsumerState<_CloudFavoritesTab>
             folderId: _folderId,
             orderBy: _orderBy,
           );
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
+        var hasMore = res.hasMore;
         if (refresh) {
           _items = res.items;
         } else {
           final existing = _items.map((e) => e.id).toSet();
-          _items = [
-            ..._items,
-            ...res.items.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              res.items.where((e) => !existing.contains(e.id)).toList();
+          _items = [..._items, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
         }
         if (res.folders.isNotEmpty) _folders = res.folders;
         _total = res.total;
         _page = targetPage;
-        _hasMore = res.hasMore;
+        _hasMore = hasMore;
         _loading = false;
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
         if (refresh) _error = e.toString();
         _loading = false;
@@ -623,6 +649,7 @@ class _OfflineCacheTab extends ConsumerWidget {
       );
     }
 
+    final activeList = cacheState.activeDownloads.values.toList();
     return Column(
       children: [
         Container(
@@ -635,7 +662,9 @@ class _OfflineCacheTab extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  '已缓存 ${cacheState.chapters.length} 话',
+                  activeList.isNotEmpty
+                      ? '已缓存 ${cacheState.chapters.length} 话 · 下载中 ${activeList.length}'
+                      : '已缓存 ${cacheState.chapters.length} 话',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -645,21 +674,100 @@ class _OfflineCacheTab extends ConsumerWidget {
                   ),
                 ),
               ),
-              TextButton(
-                onPressed: () =>
-                    ref.read(offlineCacheProvider.notifier).clearAll(),
-                child: const Text('清空'),
-              ),
+              if (cacheState.chapters.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    final cacheNotifier =
+                        ref.read(offlineCacheProvider.notifier);
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('清空离线缓存'),
+                        content: const Text('确定删除全部已缓存章节与图片吗？'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('取消'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: const Text('清空'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      await cacheNotifier.clearAll();
+                    }
+                  },
+                  child: const Text('清空'),
+                ),
             ],
           ),
         ),
         Expanded(
           child: ListView.separated(
             padding: const EdgeInsets.all(16),
-            itemCount: cacheState.chapters.length,
+            itemCount: activeList.length + cacheState.chapters.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
-              final meta = cacheState.chapters[index];
+              if (index < activeList.length) {
+                final dl = activeList[index];
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: theme.colorScheme.outline),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '正在缓存章节 JM${dl.chapterId}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${dl.completed} / ${dl.total}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.colorScheme.primary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: dl.ratio,
+                          minHeight: 3,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final meta = cacheState.chapters[index - activeList.length];
               return Container(
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surface,

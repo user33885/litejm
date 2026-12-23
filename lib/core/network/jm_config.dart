@@ -50,10 +50,10 @@ class JmConfig {
     (id: 'short', label: '短篇'),
     (id: 'another', label: '其他'),
     (id: 'hanman', label: '韩漫'),
-    (id: 'meiman', label: '美漫'),
-    (id: 'doujin_cosplay', label: 'Cosplay'),
+    (id: 'meiman', label: '美漫/英文'),
+    (id: 'another_cosplay', label: 'Cosplay'),
     (id: '3D', label: '3D'),
-    (id: 'english_site', label: '英文站'),
+    (id: '禁漫漢化組', label: '禁漫汉化组'),
   ];
 
   static const List<({String id, String label})> sortOptions = [

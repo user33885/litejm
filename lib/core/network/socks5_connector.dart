@@ -75,12 +75,16 @@ class Socks5LocalBridge {
       return bridge;
     }();
     _instances[config.key] = future;
-    future.catchError((Object _) {
-      if (_instances[config.key] == future) {
-        _instances.remove(config.key);
-      }
-      throw StateError('bridge bind failed');
-    });
+    unawaited(
+      future.then(
+        (_) {},
+        onError: (Object _) {
+          if (_instances[config.key] == future) {
+            _instances.remove(config.key);
+          }
+        },
+      ),
+    );
     return future;
   }
 

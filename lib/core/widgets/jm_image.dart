@@ -30,6 +30,7 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
   Uint8List? _bytes;
   bool _failed = false;
   CancelToken? _cancelToken;
+  int _loadGen = 0;
 
   @override
   void initState() {
@@ -42,6 +43,7 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumId != widget.albumId ||
         oldWidget.sizeSuffix != widget.sizeSuffix) {
+      _loadGen++;
       _cancelToken?.cancel();
       _load();
     }
@@ -49,14 +51,18 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
 
   @override
   void dispose() {
+    _loadGen++;
     _cancelToken?.cancel();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final gen = ++_loadGen;
+    _cancelToken?.cancel();
     if (widget.albumId.isEmpty) {
       if (mounted) {
         setState(() {
+          _bytes = null;
           _failed = true;
         });
       }
@@ -70,10 +76,12 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
 
     final cache = ref.read(imageByteCacheProvider);
     final api = ref.read(jmApiClientProvider);
-    final cacheKey = 'cover_${widget.albumId}${widget.sizeSuffix}.jpg';
+    final albumId = widget.albumId;
+    final sizeSuffix = widget.sizeSuffix;
+    final cacheKey = 'cover_$albumId$sizeSuffix.jpg';
 
     final cached = await cache.read(cacheKey);
-    if (!mounted) return;
+    if (!mounted || gen != _loadGen) return;
     if (cached != null) {
       setState(() {
         _bytes = cached;
@@ -86,17 +94,17 @@ class _JmCoverImageState extends ConsumerState<JmCoverImage> {
 
     try {
       final bytes = await api.downloadImageBytes(
-        relativePath: '/media/albums/${widget.albumId}${widget.sizeSuffix}.jpg',
+        relativePath: '/media/albums/$albumId$sizeSuffix.jpg',
         cancelToken: token,
         priority: ImageLoadPriority.normal,
       );
       await cache.write(cacheKey, bytes);
-      if (!mounted) return;
+      if (!mounted || gen != _loadGen || token.isCancelled) return;
       setState(() {
         _bytes = bytes;
       });
     } catch (_) {
-      if (!mounted || token.isCancelled) return;
+      if (!mounted || gen != _loadGen || token.isCancelled) return;
       setState(() {
         _failed = true;
       });

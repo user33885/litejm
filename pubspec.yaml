@@ -1,7 +1,7 @@
 name: litejm
 description: "Lightweight serverless third-party JM comic client."
 publish_to: 'none'
-version: 1.2.1+4
+version: 1.2.2+5
 
 environment:
   sdk: ^3.14.0

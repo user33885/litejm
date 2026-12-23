@@ -1,8 +1,8 @@
 class AppVersionInfo {
   const AppVersionInfo._();
 
-  static const String currentVersion = '1.2.1';
-  static const int currentBuildNumber = 4;
+  static const String currentVersion = '1.2.2';
+  static const int currentBuildNumber = 5;
   static const String repoUrl = 'https://github.com/user33885/litejm';
   static const String repoDisplayHost = 'github.com/user33885/litejm';
 

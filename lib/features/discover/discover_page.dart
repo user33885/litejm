@@ -205,7 +205,7 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
     if (snap == null) return;
     final list = JsonParsers.asList(snap['payload'])
         .map((e) => PromoteSection.fromJson(JsonParsers.asMap(e)))
-        .where((s) => s.content.isNotEmpty)
+        .where((s) => s.isSupportedComicSection)
         .toList();
     if (list.isNotEmpty) {
       _sections = list;
@@ -213,7 +213,7 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool userInitiated = false}) async {
     if (_sections == null) {
       setState(() {
         _loading = true;
@@ -238,6 +238,11 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
       });
     } catch (e) {
       if (!mounted) return;
+      if (userInitiated && _sections != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('刷新失败，请检查网络或切换线路')),
+        );
+      }
       setState(() {
         if (_sections == null) _error = e.toString();
         _loading = false;
@@ -272,7 +277,7 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
 
     final theme = Theme.of(context);
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(userInitiated: true),
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(vertical: 16),
         itemCount: sections.length,
@@ -305,11 +310,20 @@ class _PromoteTabState extends ConsumerState<_PromoteTab>
                         ),
                       ),
                     ),
-                    if (section.id.isNotEmpty)
+                    if (section.id.isNotEmpty || section.usesCategoryFilter)
                       TextButton(
-                        onPressed: () => context.push(
-                          '/promote/${section.id}?title=${Uri.encodeQueryComponent(section.title)}',
-                        ),
+                        onPressed: () {
+                          final query = Uri(
+                            queryParameters: {
+                              'title': section.title,
+                              if (section.type.isNotEmpty) 'type': section.type,
+                              if (section.slug.isNotEmpty) 'slug': section.slug,
+                            },
+                          ).query;
+                          final routeId =
+                              section.id.isNotEmpty ? section.id : 'category';
+                          context.push('/promote/$routeId?$query');
+                        },
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -389,7 +403,7 @@ class _LatestTabState extends ConsumerState<_LatestTab>
     }
   }
 
-  Future<void> _load({bool refresh = false}) async {
+  Future<void> _load({bool refresh = false, bool userInitiated = false}) async {
     if (refresh) {
       if (_items.isEmpty) {
         setState(() {
@@ -436,6 +450,11 @@ class _LatestTabState extends ConsumerState<_LatestTab>
       });
     } catch (e) {
       if (!mounted) return;
+      if (userInitiated && _items.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('刷新失败，请检查网络或切换线路')),
+        );
+      }
       setState(() {
         if (refresh && _items.isEmpty) _error = e.toString();
         _loading = false;
@@ -463,7 +482,7 @@ class _LatestTabState extends ConsumerState<_LatestTab>
       items: _items,
       hasMore: _hasMore,
       loadingMore: _loadingMore,
-      onRefresh: () => _load(refresh: true),
+      onRefresh: () => _load(refresh: true, userInitiated: true),
       onLoadMore: () => _load(refresh: false),
     );
   }
@@ -514,17 +533,18 @@ class _SerializationTabState extends ConsumerState<_SerializationTab>
           .getSerialization(page: targetPage);
       if (!mounted) return;
       setState(() {
+        var hasMore = res.hasMore;
         if (refresh) {
           _items = res.items;
         } else {
           final existing = _items.map((e) => e.id).toSet();
-          _items = [
-            ..._items,
-            ...res.items.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              res.items.where((e) => !existing.contains(e.id)).toList();
+          _items = [..._items, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
         }
         _page = targetPage;
-        _hasMore = res.hasMore;
+        _hasMore = hasMore;
         _loading = false;
         _loadingMore = false;
       });
@@ -579,6 +599,7 @@ class _WeeklyTabState extends ConsumerState<_WeeklyTab>
   int _page = 1;
   bool _hasMore = false;
   String? _error;
+  int _requestSeq = 0;
 
   @override
   bool get wantKeepAlive => true;
@@ -628,12 +649,14 @@ class _WeeklyTabState extends ConsumerState<_WeeklyTab>
         _loadingList = true;
         _error = null;
         _page = 1;
+        _hasMore = false;
       });
     } else {
       if (_loadingMore || !_hasMore) return;
       setState(() => _loadingMore = true);
     }
 
+    final reqSeq = ++_requestSeq;
     final targetPage = refresh ? 1 : _page + 1;
     try {
       final res = await ref.read(jmApiClientProvider).getWeekFilter(
@@ -641,24 +664,25 @@ class _WeeklyTabState extends ConsumerState<_WeeklyTab>
             type: typeId,
             page: targetPage,
           );
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
+        var hasMore = res.hasMore;
         if (refresh) {
           _items = res.items;
         } else {
           final existing = _items.map((e) => e.id).toSet();
-          _items = [
-            ..._items,
-            ...res.items.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              res.items.where((e) => !existing.contains(e.id)).toList();
+          _items = [..._items, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
         }
         _page = targetPage;
-        _hasMore = res.hasMore;
+        _hasMore = hasMore;
         _loadingList = false;
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
         if (refresh) _error = e.toString();
         _loadingList = false;

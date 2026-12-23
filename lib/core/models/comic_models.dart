@@ -302,6 +302,25 @@ class PromoteSection {
   final String filterVal;
   final List<ComicSummary> content;
 
+  /// Filters out non-comic JM sections (e.g. "禁漫書庫" library / "禁漫小說"
+  /// novels) whose items are not comic albums and cannot open in `/album` or
+  /// `/promote_list`.
+  bool get isSupportedComicSection {
+    final t = type.trim().toLowerCase();
+    final s = slug.trim().toLowerCase();
+    if (t == 'library' || t == 'novels' || t == 'novel') return false;
+    if (s == 'creator' || s == 'novels' || s == 'novel') return false;
+    return content.isNotEmpty;
+  }
+
+  /// Sections backed by category filters (`category_id` / `not_in_category_id`)
+  /// return empty results on `/promote_list` and must query `/categories/filter`.
+  bool get usesCategoryFilter {
+    final t = type.trim().toLowerCase();
+    return (t == 'category_id' || t == 'not_in_category_id') &&
+        slug.trim().isNotEmpty;
+  }
+
   factory PromoteSection.fromJson(Map<String, dynamic> json) {
     final items = JsonParsers.asList(json['content'])
         .map((e) => ComicSummary.fromJson(JsonParsers.asMap(e)))
@@ -334,12 +353,18 @@ class CategoryItem {
     required this.name,
     required this.slug,
     required this.totalAlbums,
+    this.type = '',
   });
 
   final String id;
   final String name;
   final String slug;
   final String totalAlbums;
+  final String type;
+
+  int get totalAlbumsCount => JsonParsers.asInt(totalAlbums);
+
+  String get effectiveFilterSlug => slug.trim().isNotEmpty ? slug.trim() : '0';
 
   factory CategoryItem.fromJson(Map<String, dynamic> json) {
     return CategoryItem(
@@ -347,6 +372,7 @@ class CategoryItem {
       name: JsonParsers.stripHtml(JsonParsers.asString(json['name'])),
       slug: JsonParsers.asString(json['slug']),
       totalAlbums: JsonParsers.asString(json['total_albums']),
+      type: JsonParsers.asString(json['type']),
     );
   }
 }
@@ -421,10 +447,20 @@ class WeekType {
   final String id;
   final String title;
 
+  static const Map<String, String> _fallbackTitles = {
+    'manga': '日漫',
+    'hanman': '韩漫',
+    'another': '其他',
+  };
+
   factory WeekType.fromJson(Map<String, dynamic> json) {
+    final id = JsonParsers.asString(json['id']).trim();
+    final rawTitle = JsonParsers.stripHtml(JsonParsers.asString(json['title']));
+    final resolvedTitle =
+        rawTitle.isNotEmpty ? rawTitle : (_fallbackTitles[id] ?? '');
     return WeekType(
-      id: JsonParsers.asString(json['id']),
-      title: JsonParsers.stripHtml(JsonParsers.asString(json['title'])),
+      id: id,
+      title: resolvedTitle,
     );
   }
 }

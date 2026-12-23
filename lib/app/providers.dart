@@ -619,7 +619,11 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
   final CloudflareIpOptimizerCore _cfOptimizer;
 
   CancelToken? _downloadCancelToken;
+  Future<void>? _activeCheckFuture;
+  Future<void>? _hotAssetSyncFuture;
   int _lastProgressUiEmitMs = 0;
+
+  Future<void> get pendingHotAssetSync => _hotAssetSyncFuture ?? Future.value();
 
   void _hydratePersistedHotConfig() {
     final cfg = state.hotConfig;
@@ -650,8 +654,23 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
     }
   }
 
-  Future<void> checkForUpdates({bool silent = false}) async {
-    if (!mounted || state.isBusy) return;
+  Future<void> checkForUpdates({bool silent = false}) {
+    if (!mounted) return Future.value();
+    if (_activeCheckFuture != null) {
+      return _activeCheckFuture!;
+    }
+    if (state.isBusy) return Future.value();
+    final future = _runCheckForUpdates(silent: silent);
+    _activeCheckFuture = future;
+    future.whenComplete(() {
+      if (_activeCheckFuture == future) {
+        _activeCheckFuture = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _runCheckForUpdates({required bool silent}) async {
     state = state.copyWith(
       stage: UpdateStage.checking,
       clearError: true,
@@ -663,8 +682,19 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
       if (!mounted) return;
       final manifest = result.manifest;
 
-      await _applyHotConfig(manifest.hotConfig);
+      await _applyHotConfigImmediate(manifest.hotConfig);
       if (!mounted) return;
+      // Sync binary hot assets in the background so update checks return
+      // immediately instead of blocking on image downloads over slow cellular.
+      final assetSync = _syncHotAssets(manifest.hotConfig);
+      _hotAssetSyncFuture = assetSync;
+      unawaited(
+        assetSync.whenComplete(() {
+          if (_hotAssetSyncFuture == assetSync) {
+            _hotAssetSyncFuture = null;
+          }
+        }),
+      );
 
       final isForced = manifest.forceUpdate ||
           manifest.minSupportedBuild > AppVersionInfo.currentBuildNumber;
@@ -684,7 +714,9 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
           break;
         }
       }
-      if (selectedAsset == null && manifest.downloads.isNotEmpty) {
+      if (selectedAsset == null &&
+          preferredKeys.isNotEmpty &&
+          manifest.downloads.isNotEmpty) {
         final first = manifest.downloads.entries.first;
         selectedKey = first.key;
         selectedAsset = first.value;
@@ -721,7 +753,7 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
     }
   }
 
-  Future<void> _applyHotConfig(HotConfigData cfg) async {
+  Future<void> _applyHotConfigImmediate(HotConfigData cfg) async {
     _domainManager.applyHotConfig(
       extraApiDomains: cfg.extraApiDomains,
       extraImageDomains: cfg.extraImageDomains,
@@ -731,7 +763,9 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
     await _store.saveHotConfig(cfg);
     if (!mounted) return;
     state = state.copyWith(hotConfig: cfg);
+  }
 
+  Future<void> _syncHotAssets(HotConfigData cfg) async {
     if (cfg.assets.isEmpty) return;
     final storedHashes = Map<String, String>.from(_store.loadHotAssetHashes());
     final updatedBytes = <String, Uint8List>{...state.hotAssetBytes};
@@ -739,6 +773,7 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
     var bytesChanged = false;
 
     for (final entry in cfg.assets.entries) {
+      if (!mounted) return;
       final key = entry.key;
       final item = entry.value;
       final localHash = storedHashes[key] ?? '';

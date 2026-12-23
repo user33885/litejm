@@ -71,8 +71,13 @@ GoRouter createAppRouter() {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) {
           final id = state.pathParameters['id'] ?? '';
-          final title = state.uri.queryParameters['title'] ?? '';
-          return PromoteListPage(promoteId: id, title: title);
+          final qp = state.uri.queryParameters;
+          return PromoteListPage(
+            promoteId: id,
+            title: qp['title'] ?? '',
+            sectionType: qp['type'] ?? '',
+            slug: qp['slug'] ?? '',
+          );
         },
       ),
       GoRoute(

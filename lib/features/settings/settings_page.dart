@@ -157,6 +157,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       final optimizer = ref.read(cloudflareOptimizerProvider);
       await optimizer.refresh(force: true);
       ref.read(jmHttpClientProvider).resetConnectionPool();
+      ref.read(updateServiceProvider).resetConnectionPool();
       if (!mounted) return;
       final snap = optimizer.statusSnapshot();
       setState(() => _probingCf = false);
@@ -804,6 +805,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                   trailing: OutlinedButton(
                     onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('清理本地缓存'),
+                          content: const Text('将清除图片缓存与离线缓存章节，是否继续？'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('取消'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: const Text('清理'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true || !mounted) return;
                       await ref.read(offlineCacheProvider.notifier).clearAll();
                       await _refreshCacheSize();
                       _snack('已清理缓存');

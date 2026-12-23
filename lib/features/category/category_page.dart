@@ -21,6 +21,8 @@ class CategoryPage extends ConsumerStatefulWidget {
 class _CategoryPageState extends ConsumerState<CategoryPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final GlobalKey<_RankingFilterTabState> _rankingKey =
+      GlobalKey<_RankingFilterTabState>();
 
   @override
   void initState() {
@@ -32,6 +34,24 @@ class _CategoryPageState extends ConsumerState<CategoryPage>
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  void _openCategoryFromIndex(CategoryItem item) {
+    final slug = item.effectiveFilterSlug;
+    final hasChip = JmConfig.categoryOptions.any((c) => c.id == slug);
+    if (hasChip) {
+      _tabController.animateTo(0);
+      _rankingKey.currentState?.selectCategory(slug, time: 'a');
+      return;
+    }
+    final query = Uri(
+      queryParameters: {
+        'title': item.name,
+        'type': 'category_id',
+        'slug': slug,
+      },
+    ).query;
+    context.push('/promote/category?$query');
   }
 
   @override
@@ -61,9 +81,9 @@ class _CategoryPageState extends ConsumerState<CategoryPage>
       ),
       body: TabBarView(
         controller: _tabController,
-        children: const [
-          _RankingFilterTab(),
-          _TagBlocksTab(),
+        children: [
+          _RankingFilterTab(key: _rankingKey),
+          _TagBlocksTab(onSelectCategory: _openCategoryFromIndex),
         ],
       ),
     );
@@ -71,7 +91,7 @@ class _CategoryPageState extends ConsumerState<CategoryPage>
 }
 
 class _RankingFilterTab extends ConsumerStatefulWidget {
-  const _RankingFilterTab();
+  const _RankingFilterTab({super.key});
 
   @override
   ConsumerState<_RankingFilterTab> createState() => _RankingFilterTabState();
@@ -89,11 +109,26 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  int _requestSeq = 0;
 
   @override
   bool get wantKeepAlive => true;
 
   String get _snapshotKey => 'cat_${_category}_${_orderBy}_${_time}_p1';
+
+  void selectCategory(String categoryId, {String? time}) {
+    final nextTime = time ?? _time;
+    if (_category == categoryId && _time == nextTime) return;
+    setState(() {
+      _category = categoryId;
+      _time = nextTime;
+      _items = const [];
+      _total = 0;
+      _error = null;
+    });
+    _hydrateSnapshot();
+    _load(refresh: true);
+  }
 
   @override
   void initState() {
@@ -130,15 +165,18 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
           _loading = true;
           _error = null;
           _page = 1;
+          _hasMore = true;
         });
       } else {
         _page = 1;
+        _hasMore = true;
       }
     } else {
       if (_loadingMore || !_hasMore) return;
       setState(() => _loadingMore = true);
     }
 
+    final reqSeq = ++_requestSeq;
     final targetPage = refresh ? 1 : _page + 1;
     try {
       final res = await ref.read(jmApiClientProvider).getCategoriesFilter(
@@ -147,7 +185,7 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
             time: reqTime,
             page: targetPage,
           );
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       if (reqCategory != _category ||
           reqOrderBy != _orderBy ||
           reqTime != _time) {
@@ -163,24 +201,25 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
         );
       }
       setState(() {
+        var hasMore = res.hasMore;
         if (refresh) {
           _items = res.items;
         } else {
           final existing = _items.map((e) => e.id).toSet();
-          _items = [
-            ..._items,
-            ...res.items.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              res.items.where((e) => !existing.contains(e.id)).toList();
+          _items = [..._items, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
         }
         _total = res.total;
         _page = targetPage;
-        _hasMore = res.hasMore;
+        _hasMore = hasMore;
         _loading = false;
         _loadingMore = false;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
         if (refresh && _items.isEmpty) _error = e.toString();
         _loading = false;
@@ -304,7 +343,24 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
                       message: _error!,
                       onRetry: () => _load(refresh: true),
                     )
-                  : LayoutBuilder(
+                  : _items.isEmpty
+                      ? EmptyStateView(
+                          icon: Icons.filter_list_off_rounded,
+                          title: '当前筛选暂无内容',
+                          subtitle: _time != 'a' ? '可切换为“全部时间”查看该分区作品' : null,
+                          actionLabel: _time != 'a' ? '查看全部时间' : '刷新',
+                          onAction: () {
+                            if (_time != 'a') {
+                              setState(() {
+                                _time = 'a';
+                                _items = const [];
+                              });
+                              _hydrateSnapshot();
+                            }
+                            _load(refresh: true);
+                          },
+                        )
+                      : LayoutBuilder(
                       builder: (context, constraints) {
                         final cols =
                             responsiveComicColumns(constraints.maxWidth);
@@ -374,7 +430,9 @@ class _RankingFilterTabState extends ConsumerState<_RankingFilterTab>
 }
 
 class _TagBlocksTab extends ConsumerStatefulWidget {
-  const _TagBlocksTab();
+  const _TagBlocksTab({required this.onSelectCategory});
+
+  final ValueChanged<CategoryItem> onSelectCategory;
 
   @override
   ConsumerState<_TagBlocksTab> createState() => _TagBlocksTabState();
@@ -450,13 +508,11 @@ class _TagBlocksTabState extends ConsumerState<_TagBlocksTab>
               children: overview.categories.map((c) {
                 return ActionChip(
                   label: Text(
-                    c.totalAlbums.isNotEmpty
+                    c.totalAlbumsCount > 0
                         ? '${c.name} (${c.totalAlbums})'
                         : c.name,
                   ),
-                  onPressed: () => context.push(
-                    '/search?q=${Uri.encodeQueryComponent(c.name)}',
-                  ),
+                  onPressed: () => widget.onSelectCategory(c),
                 );
               }).toList(),
             ),

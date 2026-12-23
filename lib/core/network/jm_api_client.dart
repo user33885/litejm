@@ -303,7 +303,7 @@ class JmApiClient {
     );
     return JsonParsers.asList(decoded)
         .map((e) => PromoteSection.fromJson(JsonParsers.asMap(e)))
-        .where((s) => s.content.isNotEmpty)
+        .where((s) => s.isSupportedComicSection)
         .toList();
   }
 
@@ -325,7 +325,7 @@ class JmApiClient {
       items: items,
       total: total,
       page: page,
-      hasMore: items.isNotEmpty && page * 20 < total,
+      hasMore: items.length >= 20 && page * items.length < total,
     );
   }
 
@@ -366,7 +366,7 @@ class JmApiClient {
       items: items,
       total: total,
       page: page,
-      hasMore: items.isNotEmpty && page * 40 < total,
+      hasMore: items.length >= 40 && page * 40 < total,
     );
   }
 
@@ -398,7 +398,7 @@ class JmApiClient {
       items: items,
       total: total,
       page: page,
-      hasMore: items.isNotEmpty && page * 20 < total,
+      hasMore: items.length >= 20 && page * 20 < total,
     );
   }
 
@@ -433,7 +433,7 @@ class JmApiClient {
       items: items,
       total: total,
       page: page,
-      hasMore: items.isNotEmpty && page * 80 < total,
+      hasMore: items.length >= 80 && page * 80 < total,
     );
   }
 

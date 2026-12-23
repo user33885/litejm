@@ -37,6 +37,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   final TextEditingController _commentController = TextEditingController();
   CommentItem? _replyTarget;
   String? _prefetchedChapterId;
+  int _albumLoadSeq = 0;
+  int _commentsLoadSeq = 0;
 
   @override
   void initState() {
@@ -49,8 +51,14 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   void didUpdateWidget(covariant DetailPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumId != widget.albumId) {
+      _albumLoadSeq++;
+      _commentsLoadSeq++;
       _replyTarget = null;
       _comments = const [];
+      _commentTotal = 0;
+      _commentPage = 1;
+      _commentsLoading = false;
+      _hasMoreComments = false;
       _album = null;
       _prefetchedChapterId = null;
       _hydrateSnapshot();
@@ -119,7 +127,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     );
   }
 
-  Future<void> _loadAlbum() async {
+  Future<void> _loadAlbum({bool userInitiated = false}) async {
+    final loadSeq = ++_albumLoadSeq;
     if (_album == null) {
       setState(() {
         _loading = true;
@@ -131,7 +140,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     try {
       final detail =
           await ref.read(jmApiClientProvider).getAlbumDetail(widget.albumId);
-      if (!mounted) return;
+      if (!mounted || loadSeq != _albumLoadSeq) return;
       unawaited(
         ref
             .read(localStoreProvider)
@@ -145,7 +154,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       _triggerHeadStartPrefetch(detail);
       _loadComments(refresh: true);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || loadSeq != _albumLoadSeq) return;
       if (_album == null) {
         setState(() {
           _error = e.toString();
@@ -153,6 +162,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         });
       } else {
         setState(() => _loading = false);
+        if (userInitiated) {
+          _showSnack('刷新失败，请检查网络或切换线路');
+        }
       }
     }
   }
@@ -160,25 +172,37 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   Future<void> _loadComments({bool refresh = false}) async {
     final album = _album;
     if (album == null) return;
-    if (_commentsLoading) return;
+    if (!refresh && _commentsLoading) return;
 
+    final seq = ++_commentsLoadSeq;
     setState(() => _commentsLoading = true);
+    final albumId = album.id;
     final targetPage = refresh ? 1 : _commentPage + 1;
     try {
       final res = await ref.read(jmApiClientProvider).getComments(
-            albumId: album.id,
+            albumId: albumId,
             page: targetPage,
           );
-      if (!mounted) return;
+      if (!mounted || seq != _commentsLoadSeq || _album?.id != albumId) return;
       setState(() {
-        _comments = refresh ? res.items : [..._comments, ...res.items];
+        var hasMore = res.hasMore;
+        if (refresh) {
+          _comments = res.items;
+        } else {
+          final existing = _comments.map((e) => e.cid).toSet();
+          final fresh = res.items
+              .where((e) => e.cid.isEmpty || !existing.contains(e.cid))
+              .toList();
+          _comments = [..._comments, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
+        }
         _commentTotal = res.total;
         _commentPage = targetPage;
-        _hasMoreComments = res.hasMore;
+        _hasMoreComments = hasMore;
         _commentsLoading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || seq != _commentsLoadSeq) return;
       setState(() => _commentsLoading = false);
     }
   }
@@ -226,8 +250,13 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     try {
       final res = await ref.read(jmApiClientProvider).likeAlbum(album.id);
       if (!mounted) return;
+      final alreadyLiked = res.message.contains('已') ||
+          res.message.contains('過') ||
+          res.message.contains('过');
       setState(() {
-        _album = album.copyWith(liked: true);
+        if (res.ok || alreadyLiked) {
+          _album = album.copyWith(liked: true);
+        }
         _actionBusy = false;
       });
       _showSnack(res.message);
@@ -253,10 +282,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             parentCommentId: _replyTarget?.cid,
           );
       if (!mounted) return;
-      _commentController.clear();
-      setState(() => _replyTarget = null);
       _showSnack(res.message);
-      _loadComments(refresh: true);
+      if (res.ok) {
+        _commentController.clear();
+        setState(() => _replyTarget = null);
+        _loadComments(refresh: true);
+      }
     } catch (e) {
       _showSnack(e.toString());
     }
@@ -357,7 +388,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1080),
         child: RefreshIndicator(
-          onRefresh: _loadAlbum,
+          onRefresh: () => _loadAlbum(userInitiated: true),
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [

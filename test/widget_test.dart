@@ -24,6 +24,8 @@ import 'package:litejm/core/update/update_service.dart';
 import 'package:litejm/core/utils/external_link.dart';
 import 'package:litejm/core/widgets/hot_asset_image.dart';
 import 'package:litejm/features/account/account_page.dart';
+import 'package:litejm/features/detail/detail_page.dart';
+import 'package:litejm/features/reader/reader_page.dart';
 import 'package:litejm/features/settings/settings_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -136,6 +138,10 @@ class _FakeJmApiClient extends JmApiClient {
           domainManager: DomainManager(httpClient: http),
         );
 
+  final List<String> categoryFilterCalls = [];
+  final List<String> promoteListCalls = [];
+  bool failLikeAndComment = false;
+
   @override
   Future<void> ensureInitialized({bool forceRefresh = false}) async {}
 
@@ -157,7 +163,34 @@ class _FakeJmApiClient extends JmApiClient {
           ),
         ],
       ),
+      PromoteSection(
+        id: '999',
+        title: '韓漫更新',
+        slug: 'hanman',
+        type: 'category_id',
+        filterVal: '',
+        content: [
+          ComicSummary(
+            id: '100009',
+            name: '韩漫专区示例漫画',
+            author: '韩漫作者',
+            categoryTitle: '韩漫',
+          ),
+        ],
+      ),
     ];
+  }
+
+  @override
+  Future<PagedComics> getPromoteList({required String id, int page = 1}) async {
+    promoteListCalls.add('$id:$page');
+    return const PagedComics(
+      items: [
+        ComicSummary(id: '100010', name: '专题列表作品', author: '作者P'),
+      ],
+      total: 1,
+      page: 1,
+    );
   }
 
   @override
@@ -167,11 +200,15 @@ class _FakeJmApiClient extends JmApiClient {
     String time = 'a',
     int page = 1,
   }) async {
-    return const PagedComics(
+    categoryFilterCalls.add('$category:$orderBy:$time:$page');
+    if (category == 'meiman' && time == 'w') {
+      return const PagedComics(items: [], total: 0, page: 1);
+    }
+    return PagedComics(
       items: [
         ComicSummary(
           id: '100002',
-          name: '排行榜示例作品',
+          name: '分类_${category}_${time}_作品',
           author: '作者B',
           categoryTitle: '单本',
         ),
@@ -185,12 +222,41 @@ class _FakeJmApiClient extends JmApiClient {
   Future<CategoryOverview> getCategories() async {
     return const CategoryOverview(
       categories: [
+        CategoryItem(id: '', name: '最新A漫', slug: '', totalAlbums: '0'),
         CategoryItem(id: '1', name: '同人', slug: 'doujin', totalAlbums: '100'),
+        CategoryItem(id: '2', name: '韓漫', slug: 'hanman', totalAlbums: '2324'),
+        CategoryItem(
+          id: '3',
+          name: 'Cosplay',
+          slug: 'another_cosplay',
+          totalAlbums: '0',
+          type: 'search',
+        ),
       ],
       blocks: [
         CategoryBlock(title: '热门分类', tags: ['全彩', '单本', '短篇']),
       ],
     );
+  }
+
+  @override
+  Future<ApiActionResult> likeAlbum(String albumId) async {
+    if (failLikeAndComment) {
+      return const ApiActionResult(ok: false, message: '操作频繁，请稍后重试');
+    }
+    return const ApiActionResult(ok: true, message: '点赞成功');
+  }
+
+  @override
+  Future<ApiActionResult> postComment({
+    required String albumId,
+    required String comment,
+    String? parentCommentId,
+  }) async {
+    if (failLikeAndComment) {
+      return const ApiActionResult(ok: false, message: '评论太短或发送过快');
+    }
+    return const ApiActionResult(ok: true, message: '评论已提交');
   }
 
   @override
@@ -838,6 +904,248 @@ void main() {
 
       expect(stubService.fetchCalls, 1);
       expect(find.text('已是最新版本'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'v1.2.2 regression: stale library/novels snapshot hidden, category promote_list routes to filter, Category empty recovery & Reader Webtoon resume',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'litejm_snap_v1_promote_p0': jsonEncode({
+          'savedAtMs': DateTime.now().millisecondsSinceEpoch,
+          'payload': [
+            {
+              'id': '1001',
+              'title': '禁漫書庫',
+              'slug': 'creator',
+              'type': 'library',
+              'filter_val': '',
+              'content': [
+                {'id': '3500925', 'name': '书库条目'},
+              ],
+            },
+            {
+              'id': '1002',
+              'title': '禁漫小說',
+              'slug': 'novels',
+              'type': 'novels',
+              'filter_val': '',
+              'content': [
+                {'id': '17', 'name': '轻小说条目'},
+              ],
+            },
+          ],
+        }),
+      });
+      final store = await LocalStore.create();
+      final fakeApi = _FakeJmApiClient(JmHttpClient());
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStoreProvider.overrideWithValue(store),
+            jmApiClientProvider.overrideWithValue(fakeApi),
+            imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(_StubUpdateService()),
+            updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
+          ],
+          child: const LiteJmApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Stale library & novels sections must NEVER render!
+      expect(find.text('禁漫書庫'), findsNothing);
+      expect(find.text('禁漫小說'), findsNothing);
+      expect(find.text('韓漫更新'), findsOneWidget);
+
+      // 2. Tapping 查看全部 on category_id section (韓漫更新) uses getCategoriesFilter(hanman), NOT getPromoteList!
+      await tester.tap(find.text('查看全部').at(1));
+      await tester.pumpAndSettle();
+      expect(fakeApi.promoteListCalls, isEmpty);
+      expect(fakeApi.categoryFilterCalls, contains('hanman:mr:a:1'));
+      expect(find.text('分类_hanman_a_作品'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 3. Category -> 排行筛选: meiman + 本周 shows EmptyStateView with 查看全部时间 recovery!
+      await tester.tap(find.text('分类'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('美漫/英文'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('美漫/英文'));
+      await tester.pumpAndSettle();
+      expect(find.text('当前筛选暂无内容'), findsOneWidget);
+      expect(find.text('查看全部时间'), findsOneWidget);
+      await tester.tap(find.text('查看全部时间'));
+      await tester.pumpAndSettle();
+      expect(find.text('分类_meiman_a_作品'), findsOneWidget);
+
+      // 4. Category -> 标签索引: hides (0) and tapping 韓漫 switches to 排行筛选 with hanman!
+      await tester.tap(find.text('标签索引'));
+      await tester.pumpAndSettle();
+      expect(find.text('最新A漫 (0)'), findsNothing);
+      expect(find.text('最新A漫'), findsOneWidget);
+      expect(find.text('Cosplay (0)'), findsNothing);
+      expect(find.text('Cosplay'), findsOneWidget);
+      await tester.tap(find.text('韓漫 (2324)'));
+      await tester.pumpAndSettle();
+      expect(fakeApi.categoryFilterCalls, contains('hanman:mv:a:1'));
+      expect(find.text('分类_hanman_a_作品'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'v1.2.2 regression: ReaderPage Webtoon resume, mode switch & offline TOC; DetailPage failed like/comment',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'litejm_cached_chapters_v1': jsonEncode([
+          {
+            'albumId': '500001',
+            'albumTitle': '离线漫画',
+            'chapterId': '500001',
+            'chapterName': '第1话',
+            'scrambleId': 220980,
+            'images': [
+              '00001.webp',
+              '00002.webp',
+              '00003.webp',
+              '00004.webp',
+              '00005.webp',
+            ],
+            'cachedCount': 5,
+            'totalBytes': 5120,
+            'savedAtMs': 1000,
+          },
+          {
+            'albumId': '500001',
+            'albumTitle': '离线漫画',
+            'chapterId': '500002',
+            'chapterName': '第2话',
+            'scrambleId': 220980,
+            'images': ['00001.webp', '00002.webp'],
+            'cachedCount': 2,
+            'totalBytes': 2048,
+            'savedAtMs': 2000,
+          },
+        ]),
+      });
+      final store = await LocalStore.create();
+      final fakeApi = _FakeJmApiClient(JmHttpClient())..failLikeAndComment = true;
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Offline ReaderPage in default Webtoon mode with initialPage = 3 (page 4 of 5)
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStoreProvider.overrideWithValue(store),
+            jmApiClientProvider.overrideWithValue(fakeApi),
+            imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(_StubUpdateService()),
+            updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
+          ],
+          child: const MaterialApp(
+            home: ReaderPage(
+              chapterId: '500001',
+              albumId: '500001',
+              albumTitle: '离线漫画',
+              author: '离线作者',
+              chapterName: '第1话',
+              initialPage: 3,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Resumed page stays at 4 / 5 (not wiped back to 1 / 5) and offline TOC shows 2 chapters!
+      expect(find.text('4 / 5 · 离线'), findsOneWidget);
+      expect(find.text('目录 (2)'), findsOneWidget);
+
+      // Switch 条漫 -> 单页 -> 条漫 preserves page 4 / 5 cleanly
+      await tester.tap(find.text('条漫'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('单页'), findsOneWidget);
+      expect(find.text('4 / 5 · 离线'), findsOneWidget);
+
+      await tester.tap(find.text('单页'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('条漫'), findsOneWidget);
+      expect(find.text('4 / 5 · 离线'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 2. DetailPage: failed like does NOT flip to 已赞, failed comment keeps user text
+      await store.saveUserProfile(
+        const UserProfile(
+          uid: '1',
+          username: 'tester',
+          email: 't@e.com',
+          levelName: 'Lv1',
+          level: 1,
+          coin: 0,
+          exp: 0,
+          nextLevelExp: 100,
+          expPercent: 0,
+          albumFavorites: 0,
+          albumFavoritesMax: 100,
+          sessionCookieAvs: 'tok',
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localStoreProvider.overrideWithValue(store),
+            jmApiClientProvider.overrideWithValue(fakeApi),
+            imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
+            updateServiceProvider.overrideWithValue(_StubUpdateService()),
+            updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
+          ],
+          child: const MaterialApp(
+            home: DetailPage(albumId: '100001'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('点赞'));
+      await tester.pumpAndSettle();
+      expect(find.text('点赞'), findsOneWidget);
+      expect(find.text('已赞'), findsNothing);
+
+      final detailScroll = find
+          .descendant(
+            of: find.byType(DetailPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('发送'),
+        200,
+        scrollable: detailScroll,
+      );
+      await tester.enterText(find.byType(TextField), '保留草稿测试评论');
+      await tester.tap(find.text('发送'));
+      await tester.pumpAndSettle();
+      expect(find.text('保留草稿测试评论'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

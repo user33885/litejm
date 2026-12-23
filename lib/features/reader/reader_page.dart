@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/comic_models.dart';
+import '../../core/models/json_parsers.dart';
 import '../../core/models/user_models.dart';
 import '../../core/network/image_scheduler.dart';
 import '../../core/widgets/descrambled_image.dart';
@@ -51,6 +52,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   late final ReadingHistoryNotifier _historyNotifier;
   bool _isWebtoonZoomed = false;
   bool _isSinglePageZoomed = false;
+  bool _suppressScrollSync = false;
   Timer? _saveDebounce;
 
   @override
@@ -73,6 +75,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       _webtoonTransform.value = Matrix4.identity();
       _isWebtoonZoomed = false;
       _isSinglePageZoomed = false;
+      _suppressScrollSync = false;
       _currentPage = widget.initialPage.clamp(0, 99999);
       _loadChapter();
     }
@@ -124,13 +127,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         .read(offlineCacheProvider.notifier)
         .getCachedChapter(widget.chapterId);
     if (cached != null && cached.isComplete) {
+      final offlineSeries = _resolveOfflineSeries(cached);
       final offlineChapter = ChapterRead(
         id: cached.chapterId,
         name: cached.chapterName,
         images: cached.images,
         scrambleId: cached.scrambleId,
         seriesId: cached.albumId,
-        series: const [],
+        series: offlineSeries,
       );
       if (!mounted) return;
       setState(() {
@@ -144,7 +148,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       });
       _prefetchAhead(_currentPage);
       _scheduleSaveHistory();
-      _syncSinglePagePosition();
+      _syncReaderPosition(
+        mode: ref.read(settingsProvider).readerMode,
+        targetPage: _currentPage,
+      );
       return;
     }
 
@@ -163,7 +170,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       });
       _prefetchAhead(_currentPage);
       _scheduleSaveHistory();
-      _syncSinglePagePosition();
+      _syncReaderPosition(
+        mode: ref.read(settingsProvider).readerMode,
+        targetPage: _currentPage,
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -173,18 +183,104 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     }
   }
 
-  void _syncSinglePagePosition() {
-    if (_currentPage > 0 &&
-        ref.read(settingsProvider).readerMode == ReaderMode.singlePage) {
+  List<AlbumEpisode> _resolveOfflineSeries(CachedChapterMeta cached) {
+    final albumId =
+        widget.albumId.isNotEmpty ? widget.albumId : cached.albumId;
+    final snap =
+        ref.read(localStoreProvider).loadApiSnapshot('album_$albumId');
+    if (snap != null) {
+      final detail = AlbumDetail.fromJson(JsonParsers.asMap(snap['payload']));
+      if (detail.episodes.isNotEmpty) {
+        return detail.episodes;
+      }
+    }
+
+    final siblings = ref
+        .read(offlineCacheProvider)
+        .chapters
+        .where((c) => c.albumId == cached.albumId && c.isComplete)
+        .toList()
+      ..sort((a, b) => a.savedAtMs.compareTo(b.savedAtMs));
+    if (siblings.length <= 1) return const [];
+    return AlbumEpisode.dedupeById([
+      for (var i = 0; i < siblings.length; i++)
+        AlbumEpisode(
+          id: siblings[i].chapterId,
+          sort: '${i + 1}',
+          name: siblings[i].chapterName,
+        ),
+    ]);
+  }
+
+  void _syncReaderPosition({
+    required ReaderMode mode,
+    required int targetPage,
+    int attempt = 0,
+  }) {
+    final chapter = _chapter;
+    if (chapter == null || chapter.images.isEmpty) return;
+    final clamped = targetPage.clamp(0, chapter.images.length - 1);
+
+    if (mode == ReaderMode.singlePage) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _pageController.hasClients) {
-          _pageController.jumpToPage(_currentPage);
+        if (!mounted ||
+            ref.read(settingsProvider).readerMode != ReaderMode.singlePage) {
+          return;
+        }
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(clamped);
+        } else if (attempt < 3) {
+          _syncReaderPosition(
+            mode: mode,
+            targetPage: clamped,
+            attempt: attempt + 1,
+          );
         }
       });
+      return;
     }
+
+    if (chapter.images.length <= 1) return;
+    _suppressScrollSync = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          ref.read(settingsProvider).readerMode != ReaderMode.webtoon) {
+        _suppressScrollSync = false;
+        return;
+      }
+      if (!_scrollController.hasClients) {
+        if (attempt < 3) {
+          _syncReaderPosition(
+            mode: mode,
+            targetPage: clamped,
+            attempt: attempt + 1,
+          );
+        } else {
+          _suppressScrollSync = false;
+        }
+        return;
+      }
+      final maxExtent = _scrollController.position.maxScrollExtent;
+      if (maxExtent <= 0 && clamped > 0 && attempt < 3) {
+        _syncReaderPosition(
+          mode: mode,
+          targetPage: clamped,
+          attempt: attempt + 1,
+        );
+        return;
+      }
+      final offset = maxExtent > 0
+          ? (clamped / (chapter.images.length - 1)) * maxExtent
+          : 0.0;
+      _scrollController.jumpTo(offset.clamp(0.0, maxExtent));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _suppressScrollSync = false;
+      });
+    });
   }
 
   void _onWebtoonScroll() {
+    if (_suppressScrollSync) return;
     final chapter = _chapter;
     if (chapter == null || chapter.images.isEmpty) return;
     if (!_scrollController.hasClients) return;
@@ -288,9 +384,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       }
     } else {
       if (_scrollController.hasClients && chapter.images.length > 1) {
+        _suppressScrollSync = true;
         final maxExtent = _scrollController.position.maxScrollExtent;
         final offset = (clamped / (chapter.images.length - 1)) * maxExtent;
-        _scrollController.jumpTo(offset.clamp(0, maxExtent));
+        _scrollController.jumpTo(offset.clamp(0.0, maxExtent));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _suppressScrollSync = false;
+        });
       }
     }
   }
@@ -583,14 +683,16 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                   final nextMode = mode == ReaderMode.webtoon
                       ? ReaderMode.singlePage
                       : ReaderMode.webtoon;
+                  _webtoonTransform.value = Matrix4.identity();
+                  setState(() {
+                    _isWebtoonZoomed = false;
+                    _isSinglePageZoomed = false;
+                  });
                   ref.read(settingsProvider.notifier).setReaderMode(nextMode);
-                  if (nextMode == ReaderMode.singlePage) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && _pageController.hasClients) {
-                        _pageController.jumpToPage(_currentPage);
-                      }
-                    });
-                  }
+                  _syncReaderPosition(
+                    mode: nextMode,
+                    targetPage: _currentPage,
+                  );
                 },
                 icon: Icon(
                   mode == ReaderMode.webtoon
@@ -648,7 +750,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                       min: 0,
                       max: sliderMax,
                       divisions: total > 1 ? total - 1 : 1,
-                      onChanged: (v) => _jumpToPage(v.round()),
+                      onChanged:
+                          total > 1 ? (v) => _jumpToPage(v.round()) : null,
                     ),
                   ),
                   Text(

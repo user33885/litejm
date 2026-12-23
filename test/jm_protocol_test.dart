@@ -171,18 +171,94 @@ void main() {
       expect(JsonParsers.stripHtml('<b>Hello</b> &nbsp; World'), 'Hello   World');
     });
 
-    test('WeekMeta filters out empty-title types', () {
+    test('WeekMeta filters out empty-title types and recovers hanman title', () {
       final meta = WeekMeta.fromJson({
         'categories': [
           {'id': '270', 'time': '12.18', 'title': '2026第270期'},
         ],
         'type': [
           {'id': 'manga', 'title': '日漫'},
-          {'id': 'other', 'title': '其他'},
+          {'id': 'another', 'title': '其他'},
+          {'id': 'hanman', 'title': ''},
           {'id': 'empty', 'title': ''},
         ],
       });
-      expect(meta.types.map((e) => e.title).toList(), ['日漫', '其他']);
+      expect(meta.types.map((e) => e.id).toList(), ['manga', 'another', 'hanman']);
+      expect(meta.types.map((e) => e.title).toList(), ['日漫', '其他', '韩漫']);
+    });
+
+    test('PromoteSection filters out non-comic library/novels and detects category-backed sections', () {
+      const dummyComic = ComicSummary(id: '100', name: 'Sample');
+      const library = PromoteSection(
+        id: '1001',
+        title: '禁漫書庫',
+        slug: 'creator',
+        type: 'library',
+        filterVal: '',
+        content: [dummyComic],
+      );
+      const novels = PromoteSection(
+        id: '1002',
+        title: '禁漫小說',
+        slug: 'novels',
+        type: 'novels',
+        filterVal: '',
+        content: [dummyComic],
+      );
+      const hanman = PromoteSection(
+        id: '999',
+        title: '韓漫更新',
+        slug: 'hanman',
+        type: 'category_id',
+        filterVal: '',
+        content: [dummyComic],
+      );
+      const jmGroup = PromoteSection(
+        id: '998',
+        title: '禁漫漢化組',
+        slug: '禁漫漢化組',
+        type: 'not_in_category_id',
+        filterVal: '',
+        content: [dummyComic],
+      );
+      const regularPromote = PromoteSection(
+        id: '26',
+        title: '連載更新',
+        slug: '',
+        type: 'promote',
+        filterVal: '',
+        content: [dummyComic],
+      );
+
+      expect(library.isSupportedComicSection, isFalse);
+      expect(novels.isSupportedComicSection, isFalse);
+      expect(hanman.isSupportedComicSection, isTrue);
+      expect(hanman.usesCategoryFilter, isTrue);
+      expect(jmGroup.isSupportedComicSection, isTrue);
+      expect(jmGroup.usesCategoryFilter, isTrue);
+      expect(regularPromote.isSupportedComicSection, isTrue);
+      expect(regularPromote.usesCategoryFilter, isFalse);
+    });
+
+    test('JmConfig.categoryOptions uses only live-valid slugs and CategoryItem parses type/count', () {
+      final ids = JmConfig.categoryOptions.map((c) => c.id).toList();
+      expect(ids, containsAll(['0', 'doujin', 'single', 'short', 'another', 'hanman', 'meiman', 'another_cosplay', '3D', '禁漫漢化組']));
+      expect(ids, isNot(contains('doujin_cosplay')));
+      expect(ids, isNot(contains('english_site')));
+
+      final latestCat = CategoryItem.fromJson({'name': '最新A漫', 'slug': '', 'total_albums': 0});
+      expect(latestCat.effectiveFilterSlug, '0');
+      expect(latestCat.totalAlbumsCount, 0);
+
+      final cosCat = CategoryItem.fromJson({
+        'name': 'Cosplay',
+        'slug': 'another_cosplay',
+        'type': 'search',
+        'total_albums': '0',
+      });
+      expect(cosCat.type, 'search');
+      expect(cosCat.effectiveFilterSlug, 'another_cosplay');
+      expect(cosCat.totalAlbumsCount, 0);
     });
 
     test('AppSettingsData defaults privacyBlur to false', () {

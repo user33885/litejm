@@ -45,6 +45,7 @@ void configureDioPlatformAdapter(
       activeSocksBridge = bridge;
       return bridge;
     });
+    unawaited(bridgeFuture.then((_) {}, onError: (_) {}));
   }
 
   dio.interceptors.removeWhere((i) => i is _Socks5ReadyInterceptor);

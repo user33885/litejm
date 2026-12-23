@@ -32,6 +32,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   String? _error;
   String _orderBy = 'mr';
   String _time = 'a';
+  int _requestSeq = 0;
 
   @override
   void initState() {
@@ -103,6 +104,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       setState(() => _loadingMore = true);
     }
 
+    final reqSeq = ++_requestSeq;
     final targetPage = refresh ? 1 : _page + 1;
     try {
       final res = await ref.read(jmApiClientProvider).search(
@@ -111,7 +113,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             orderBy: _orderBy,
             time: _time,
           );
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       if (res.redirectAlbumId != null) {
         setState(() {
           _loading = false;
@@ -121,23 +123,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         return;
       }
       setState(() {
+        var hasMore = res.hasMore;
         if (refresh) {
           _results = res.items;
         } else {
           final existing = _results.map((e) => e.id).toSet();
-          _results = [
-            ..._results,
-            ...res.items.where((e) => !existing.contains(e.id)),
-          ];
+          final fresh =
+              res.items.where((e) => !existing.contains(e.id)).toList();
+          _results = [..._results, ...fresh];
+          if (fresh.isEmpty) hasMore = false;
         }
         _total = res.total;
         _page = targetPage;
-        _hasMore = res.hasMore;
+        _hasMore = hasMore;
         _loading = false;
         _loadingMore = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || reqSeq != _requestSeq) return;
       setState(() {
         if (refresh) _error = e.toString();
         _loading = false;
@@ -303,9 +306,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             onRetry: () => _submitSearch(_controller.text),
                           )
                         : _results.isEmpty
-                            ? const EmptyStateView(
+                            ? EmptyStateView(
                                 icon: Icons.search_off_rounded,
                                 title: '无匹配结果',
+                                actionLabel: _time != 'a' ? '查看全部时间' : null,
+                                onAction: _time != 'a'
+                                    ? () {
+                                        setState(() => _time = 'a');
+                                        _submitSearch(_controller.text);
+                                      }
+                                    : null,
                               )
                             : LayoutBuilder(
                                 builder: (context, constraints) {
