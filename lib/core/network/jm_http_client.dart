@@ -24,6 +24,7 @@ class JmHttpClient {
   JmHttpClient({
     String? proxyAddress,
     String? dohProviderName,
+    bool cfOptimizeEnabled = true,
     Duration connectTimeout = const Duration(seconds: 6),
     Duration receiveTimeout = const Duration(seconds: 14),
   }) : _dio = Dio(
@@ -36,20 +37,24 @@ class JmHttpClient {
         ) {
     _proxyAddress = proxyAddress ?? '';
     _dohProviderName = dohProviderName ?? 'system';
+    _cfOptimizeEnabled = cfOptimizeEnabled;
     configureDioPlatformAdapter(
       _dio,
       proxyAddress: _proxyAddress,
       dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
     );
   }
 
   final Dio _dio;
   String _proxyAddress = '';
   String _dohProviderName = 'system';
+  bool _cfOptimizeEnabled = true;
   final Map<String, String> _cookieJar = {};
 
   String get proxyAddress => _proxyAddress;
   String get dohProviderName => _dohProviderName;
+  bool get cfOptimizeEnabled => _cfOptimizeEnabled;
   Map<String, String> get cookies => Map.unmodifiable(_cookieJar);
 
   String get cookieHeader =>
@@ -61,6 +66,7 @@ class JmHttpClient {
       _dio,
       proxyAddress: _proxyAddress,
       dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
     );
   }
 
@@ -70,6 +76,26 @@ class JmHttpClient {
       _dio,
       proxyAddress: _proxyAddress,
       dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
+    );
+  }
+
+  void updateCfOptimizeEnabled(bool enabled) {
+    _cfOptimizeEnabled = enabled;
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
+    );
+  }
+
+  void resetConnectionPool() {
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
     );
   }
 

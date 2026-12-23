@@ -5,16 +5,22 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:litejm/app/providers.dart';
 import 'package:litejm/core/crypto/jm_crypto.dart';
 import 'package:litejm/core/models/user_models.dart';
+import 'package:litejm/core/network/cf_cidr.dart';
+import 'package:litejm/core/network/cloudflare_ip_optimizer_core.dart';
 import 'package:litejm/core/network/doh_resolver.dart';
 import 'package:litejm/core/network/domain_manager.dart';
 import 'package:litejm/core/network/image_scheduler.dart';
 import 'package:litejm/core/network/jm_api_client.dart';
 import 'package:litejm/core/network/jm_config.dart';
+import 'package:litejm/core/network/jm_http_adapter_io.dart';
 import 'package:litejm/core/network/jm_http_client.dart';
+import 'package:litejm/core/network/network_monitor.dart';
 import 'package:litejm/core/network/socks5_connector.dart';
 import 'package:litejm/core/storage/local_store.dart';
+import 'package:litejm/core/update/update_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _ScriptedHttpClient extends JmHttpClient {
@@ -696,6 +702,404 @@ void main() {
         AppSettingsData.fromJson({'dohProvider': 'dnsPod'}).dohProvider,
         'dnsPod',
       );
+      // Verify cfOptimizeEnabled defaults to true and deserializes accurately.
+      expect(AppSettingsData.fromJson(const {}).cfOptimizeEnabled, isTrue);
+      expect(
+        AppSettingsData.fromJson({'cfOptimizeEnabled': false}).cfOptimizeEnabled,
+        isFalse,
+      );
+    });
+
+    test('image download uses independent faster imageHedgeDelay', () async {
+      var primaryCancelled = false;
+      final primaryHost = JmConfig.defaultImageDomains[0];
+      final secondaryHost = JmConfig.defaultImageDomains[1];
+      final fastBytes = Uint8List.fromList(List<int>.filled(128, 9));
+
+      final http = _ScriptedHttpClient(
+        onGetBytes: (url, headers, cancelToken) async {
+          final host = Uri.parse(url).host;
+          if (host == primaryHost) {
+            cancelToken?.whenCancel.then((_) => primaryCancelled = true);
+            return _cancellableDelay(
+              const Duration(seconds: 3),
+              cancelToken,
+              () => JmHttpResponse(
+                statusCode: 200,
+                data: fastBytes,
+                setCookies: const [],
+              ),
+            );
+          }
+          if (host == secondaryHost) {
+            return JmHttpResponse(
+              statusCode: 200,
+              data: fastBytes,
+              setCookies: const [],
+            );
+          }
+          return const JmHttpResponse(
+            statusCode: 502,
+            data: null,
+            setCookies: [],
+          );
+        },
+      );
+
+      final dm = DomainManager(httpClient: http);
+      final api = JmApiClient(
+        httpClient: http,
+        domainManager: dm,
+        hedgeDelay: const Duration(seconds: 5),
+        imageHedgeDelay: const Duration(milliseconds: 50),
+      );
+
+      final sw = Stopwatch()..start();
+      final bytes = await api.downloadImageBytes(
+        relativePath: '/media/photos/100/00001.webp',
+      );
+      sw.stop();
+
+      expect(bytes.length, 128);
+      expect(sw.elapsedMilliseconds, lessThan(800));
+      expect(primaryCancelled, isTrue);
+    });
+  });
+
+  group('CfCidr & CloudflareIpOptimizerCore', () {
+    test('matches official Cloudflare IPv4/IPv6 CIDRs and excludes tunnel-only 198.41.192/20', () {
+      expect(CfCidr.isCloudflareIp('104.18.4.250'), isTrue);
+      expect(CfCidr.isCloudflareIp('104.21.31.42'), isTrue);
+      expect(CfCidr.isCloudflareIp('172.67.67.186'), isTrue);
+      expect(CfCidr.isCloudflareIp('141.101.120.15'), isTrue);
+      expect(CfCidr.isCloudflareIp('188.114.96.3'), isTrue);
+      expect(CfCidr.isCloudflareIp('162.159.137.42'), isTrue);
+      expect(CfCidr.isCloudflareIp('2606:4700::6815:1f2a'), isTrue);
+      expect(CfCidr.isCloudflareIp('2a06:98c1:3120::1'), isTrue);
+
+      // Non-Cloudflare and malformed inputs.
+      expect(CfCidr.isCloudflareIp('1.1.1.1'), isFalse);
+      expect(CfCidr.isCloudflareIp('8.8.8.8'), isFalse);
+      expect(CfCidr.isCloudflareIp('192.168.1.1'), isFalse);
+      expect(CfCidr.isCloudflareIp('not-an-ip'), isFalse);
+
+      // Tunnel-only 198.41.192.0/20 is CF-owned but rejected as unsafe Anycast endpoint.
+      expect(CfCidr.isCloudflareIp('198.41.200.13'), isTrue);
+      expect(CfCidr.isSafeAnycastEndpoint('198.41.200.13'), isFalse);
+      expect(CfCidr.isSafeAnycastEndpoint('198.41.192.1'), isFalse);
+      expect(CfCidr.isSafeAnycastEndpoint('198.41.128.5'), isTrue);
+      expect(CfCidr.isSafeAnycastEndpoint('104.18.4.250'), isTrue);
+
+      // Known Cloudflare hosts.
+      expect(CfCidr.isKnownCloudflareHost('cdn-msp.jmdanjonproxy.vip'), isTrue);
+      expect(CfCidr.isKnownCloudflareHost('www.cdnutc.club'), isTrue);
+      expect(CfCidr.isKnownCloudflareHost('ota.litejm.top'), isTrue);
+      expect(CfCidr.isKnownCloudflareHost('evil-litejm.top'), isFalse);
+      expect(CfCidr.isKnownCloudflareHost('example.com'), isFalse);
+    });
+
+    test('ranks by latency with /16 subnet diversity, applies failure cooldown, and resets on network switch', () async {
+      var fakeNow = 1000000;
+      var probeRound = 0;
+      var listenerHits = 0;
+
+      final optimizer = CloudflareIpOptimizerCore(
+        clockMs: () => fakeNow,
+        seedIps: const [
+          '104.18.4.250',
+          '104.18.5.250',
+          '141.101.120.15',
+          '104.26.13.31',
+          '198.41.200.13', // Filtered out automatically!
+        ],
+        probeFn: (ip, host, path) async {
+          if (probeRound == 0) {
+            return switch (ip) {
+              '104.18.4.250' => CfIpProbeResult(ip: ip, ok: true, latencyMs: 70, statusCode: 200),
+              '104.18.5.250' => CfIpProbeResult(ip: ip, ok: true, latencyMs: 75, statusCode: 200),
+              '141.101.120.15' => CfIpProbeResult(ip: ip, ok: true, latencyMs: 95, statusCode: 200),
+              '104.26.13.31' => CfIpProbeResult(ip: ip, ok: false, latencyMs: 500, statusCode: 403),
+              _ => CfIpProbeResult(ip: ip, ok: false, latencyMs: 9999),
+            };
+          }
+          // Round 1 (after network switch to cellular): 104.26.13.31 becomes fastest!
+          return switch (ip) {
+            '104.26.13.31' => CfIpProbeResult(ip: ip, ok: true, latencyMs: 65, statusCode: 200),
+            '141.101.120.15' => CfIpProbeResult(ip: ip, ok: true, latencyMs: 140, statusCode: 200),
+            _ => CfIpProbeResult(ip: ip, ok: false, latencyMs: 2400),
+          };
+        },
+      );
+      optimizer.addListener(() => listenerHits++);
+
+      expect(optimizer.allCandidateIps, isNot(contains('198.41.200.13')));
+
+      // Extra IPs inject safe CF endpoints and ignore invalid/tunnel-only entries.
+      optimizer.setExtraIps(const ['172.64.32.15', '198.41.200.13', '8.8.8.8']);
+      expect(optimizer.allCandidateIps.first, '172.64.32.15');
+      expect(optimizer.allCandidateIps, isNot(contains('8.8.8.8')));
+
+      await optimizer.refresh(force: true);
+      expect(listenerHits, greaterThanOrEqualTo(2));
+
+      // Slot #1 is 104.18.4.250 (70ms), slot #2 prefers different /16 (141.101.120.15 @ 95ms)
+      // over same-subnet 104.18.5.250 @ 75ms!
+      expect(
+        optimizer.candidateIpsForHost('cdn-msp.jmdanjonproxy.vip', limit: 2),
+        ['104.18.4.250', '141.101.120.15'],
+      );
+      expect(optimizer.candidateIpsForHost('non-cf.example.com'), isEmpty);
+
+      // Runtime failure puts 104.18.4.250 into 20s cooldown -> immediately rotates!
+      optimizer.recordFailure('104.18.4.250');
+      expect(
+        optimizer.candidateIpsForHost('cdn-msp.jmdanjonproxy.vip', limit: 2),
+        ['104.18.5.250', '141.101.120.15'],
+      );
+
+      // Cooldown expires after 21s -> 104.18.4.250 returns to #1.
+      fakeNow += 21000;
+      expect(
+        optimizer.candidateIpsForHost('cdn-msp.jmdanjonproxy.vip', limit: 1),
+        ['104.18.4.250'],
+      );
+
+      // Network transition clears Wi-Fi winners and re-probes immediately.
+      probeRound = 1;
+      await optimizer.onNetworkChanged();
+      expect(
+        optimizer.candidateIpsForHost('cdn-msp.jmdanjonproxy.vip', limit: 2),
+        ['104.26.13.31', '141.101.120.15'],
+      );
+
+      // Disabling returns no candidates.
+      optimizer.setEnabled(false);
+      expect(optimizer.candidateIpsForHost('cdn-msp.jmdanjonproxy.vip'), isEmpty);
+    });
+  });
+
+  group('Dual-stack DoH & Happy Eyeballs Connector', () {
+    test('DohResolver builds A/AAAA URIs and interleaves dual-stack addresses', () {
+      expect(
+        DohProvider.aliDns.buildQueryUri('www.cdnutc.club', type: 'AAAA').toString(),
+        contains('type=AAAA'),
+      );
+      expect(
+        DohProvider.dnsPod.buildQueryUri('www.cdnutc.club', type: 'AAAA').toString(),
+        contains('type=AAAA'),
+      );
+      expect(
+        DohProvider.cloudflare.buildQueryUri('www.cdnutc.club', type: 'AAAA').toString(),
+        contains('type=AAAA'),
+      );
+
+      final interleaved = DohResolver.interleaveDualStack(
+        [InternetAddress('104.21.1.1'), InternetAddress('104.21.1.2')],
+        [InternetAddress('2606:4700::1'), InternetAddress('2606:4700::2')],
+      );
+      expect(
+        interleaved.map((e) => e.address).toList(),
+        ['104.21.1.1', '2606:4700::1', '104.21.1.2', '2606:4700::2'],
+      );
+    });
+
+    test('raceHappyEyeballsConnect beats stalled primary after stagger delay and cleans up on cancel', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((sock) {
+        sock.destroy();
+      });
+
+      final blackholeIp = InternetAddress('104.21.1.1');
+      final fastIp = InternetAddress('104.18.4.250');
+      var blackholeCancelled = false;
+
+      Future<ConnectionTask<Socket>> scriptedConnect(
+        InternetAddress ip,
+        int port,
+      ) async {
+        if (ip.address == blackholeIp.address) {
+          final pending = Completer<Socket>();
+          return ConnectionTask.fromSocket(pending.future, () {
+            blackholeCancelled = true;
+            if (!pending.isCompleted) {
+              pending.completeError(
+                const SocketException('Cancelled stalled attempt'),
+              );
+            }
+          });
+        }
+        return Socket.startConnect(InternetAddress.loopbackIPv4, port);
+      }
+
+      final winners = <String>[];
+      final sw = Stopwatch()..start();
+      final task = raceHappyEyeballsConnect(
+        uri: Uri.parse('http://test.local:${server.port}/'),
+        candidates: [blackholeIp, fastIp],
+        port: server.port,
+        staggerDelay: const Duration(milliseconds: 80),
+        perAttemptTimeout: const Duration(milliseconds: 1800),
+        allowSystemFallback: false,
+        connectFn: scriptedConnect,
+        onCandidateSuccess: (ip, _) => winners.add(ip.address),
+      );
+
+      final socket = await task.socket;
+      sw.stop();
+      socket.destroy();
+
+      expect(winners, [fastIp.address]);
+      expect(blackholeCancelled, isTrue);
+      expect(sw.elapsedMilliseconds, lessThan(1000));
+
+      // Verify cancelling an in-flight connect task completes cleanly with SocketException
+      // and cancels the stalled underlying attempt.
+      blackholeCancelled = false;
+      final cancelTask = raceHappyEyeballsConnect(
+        uri: Uri.parse('http://test.local:443/'),
+        candidates: [blackholeIp],
+        port: 443,
+        staggerDelay: const Duration(milliseconds: 200),
+        perAttemptTimeout: const Duration(seconds: 5),
+        allowSystemFallback: false,
+        connectFn: scriptedConnect,
+      );
+      Timer(const Duration(milliseconds: 40), cancelTask.cancel);
+      await expectLater(cancelTask.socket, throwsA(isA<SocketException>()));
+      expect(blackholeCancelled, isTrue);
+    });
+  });
+
+  group('NetworkMonitor, DomainManager Profiles & NetworkCoordinator', () {
+    test('classifies Wi-Fi, Cellular, VPN interfaces and ignores loopback/virtual NICs', () {
+      final wifi = NetworkMonitor.classifyInterfaces(const [
+        (name: 'lo', addresses: ['127.0.0.1']),
+        (name: 'docker0', addresses: ['172.17.0.1']),
+        (name: 'wlan0', addresses: ['192.168.1.42']),
+        (name: 'rmnet_data0', addresses: ['10.22.33.44']),
+      ]);
+      expect(wifi.kind, NetworkKind.wifi);
+
+      final cellular = NetworkMonitor.classifyInterfaces(const [
+        (name: 'rmnet_data0', addresses: ['10.22.33.44', '2408:8440:12::1']),
+        (name: 'awdl0', addresses: ['fe80::1']),
+      ]);
+      expect(cellular.kind, NetworkKind.cellular);
+
+      final iosCellular = NetworkMonitor.classifyInterfaces(const [
+        (name: 'pdp_ip0', addresses: ['10.10.20.30']),
+      ]);
+      expect(iosCellular.kind, NetworkKind.cellular);
+
+      final vpn = NetworkMonitor.classifyInterfaces(const [
+        (name: 'wlan0', addresses: ['192.168.1.42']),
+        (name: 'utun3', addresses: ['198.18.0.1']),
+      ]);
+      expect(vpn.kind, NetworkKind.vpn);
+
+      final wifiOtherSubnet = NetworkMonitor.classifyInterfaces(const [
+        (name: 'wlan0', addresses: ['172.16.8.15']),
+        (name: 'rmnet_data0', addresses: ['10.22.33.44']),
+      ]);
+      expect(wifiOtherSubnet.kind, NetworkKind.wifi);
+      expect(wifiOtherSubnet.fingerprint, isNot(wifi.fingerprint));
+    });
+
+    test('DomainManager isolates health rankings per network profile and persists them', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await LocalStore.create();
+      const fakeNow = 2000000;
+
+      final dm = DomainManager(
+        httpClient: JmHttpClient(dohProviderName: 'system'),
+        clockMs: () => fakeNow,
+      );
+
+      final imgA = JmConfig.defaultImageDomains[0];
+      final imgB = JmConfig.defaultImageDomains[1];
+
+      dm.switchNetworkProfile('wifi');
+      dm.recordImageSuccess(imgA, 110);
+      dm.recordImageSuccess(imgB, 700);
+      expect(dm.allImageDomains.first, imgA);
+
+      dm.switchNetworkProfile('cellular');
+      dm.recordImageSuccess(imgA, 1400);
+      dm.recordImageSuccess(imgB, 180);
+      expect(dm.allImageDomains.first, imgB);
+
+      // Switching back to Wi-Fi restores Wi-Fi winner immediately.
+      dm.switchNetworkProfile('wifi');
+      expect(dm.allImageDomains.first, imgA);
+
+      await store.saveNodeHealth(dm.exportHealthJson());
+      final restored = DomainManager(
+        httpClient: JmHttpClient(dohProviderName: 'system'),
+        initialHealth: store.loadNodeHealth(),
+        clockMs: () => fakeNow,
+      );
+      restored.switchNetworkProfile('cellular');
+      expect(restored.allImageDomains.first, imgB);
+      restored.switchNetworkProfile('wifi');
+      expect(restored.allImageDomains.first, imgA);
+    });
+
+    test('NetworkCoordinator adapts profile, concurrency, and CF optimizer on Wi-Fi to Cellular switch', () async {
+      var snap = const NetworkSnapshot(
+        kind: NetworkKind.wifi,
+        fingerprint: 'wifi|wlan0:192.168.1',
+      );
+      var cfProbeRuns = 0;
+
+      final monitor = NetworkMonitor(
+        minCheckInterval: Duration.zero,
+        snapshotProvider: () async => snap,
+      );
+      final http = JmHttpClient(dohProviderName: 'system');
+      final updateService = UpdateService(dio: Dio());
+      final dm = DomainManager(httpClient: http);
+      final scheduler = ImageLoadScheduler(maxConcurrent: 6);
+      final cfOpt = CloudflareIpOptimizerCore(
+        seedIps: const ['104.18.4.250'],
+        probeFn: (ip, host, path) async {
+          cfProbeRuns++;
+          return CfIpProbeResult(ip: ip, ok: true, latencyMs: 80, statusCode: 200);
+        },
+      );
+
+      final coordinator = NetworkCoordinator(
+        monitor: monitor,
+        httpClient: http,
+        updateService: updateService,
+        domainManager: dm,
+        imageScheduler: scheduler,
+        cfOptimizer: cfOpt,
+      );
+
+      // Initial capture applies Wi-Fi profile without triggering spurious reset.
+      expect(await coordinator.checkAndApply(force: true), isFalse);
+      expect(dm.currentNetworkProfile, 'wifi');
+      expect(scheduler.maxConcurrent, 6);
+      expect(cfProbeRuns, 0);
+
+      // Switch to China Unicom cellular!
+      snap = const NetworkSnapshot(
+        kind: NetworkKind.cellular,
+        fingerprint: 'cellular|rmnet_data0:10.88.12',
+      );
+      expect(await coordinator.checkAndApply(force: true), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(dm.currentNetworkProfile, 'cellular');
+      expect(scheduler.maxConcurrent, 4);
+      expect(cfProbeRuns, 1);
+
+      // Dynamic concurrency adjustment also works standalone and clamps safely.
+      scheduler.setMaxConcurrent(99);
+      expect(scheduler.maxConcurrent, 12);
+      scheduler.setMaxConcurrent(0);
+      expect(scheduler.maxConcurrent, 1);
     });
   });
 }

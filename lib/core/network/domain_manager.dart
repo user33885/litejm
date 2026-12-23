@@ -145,8 +145,14 @@ class DomainManager {
   final List<String> _demotedApiDomains = [];
   final List<String> _demotedImageDomains = [];
 
-  final Map<String, NodeHealth> _apiHealth = {};
-  final Map<String, NodeHealth> _imageHealth = {};
+  final Map<String, Map<String, NodeHealth>> _apiHealthProfiles = {};
+  final Map<String, Map<String, NodeHealth>> _imageHealthProfiles = {};
+  String _currentProfile = 'default';
+
+  Map<String, NodeHealth> get _apiHealth =>
+      _apiHealthProfiles.putIfAbsent(_currentProfile, () => {});
+  Map<String, NodeHealth> get _imageHealth =>
+      _imageHealthProfiles.putIfAbsent(_currentProfile, () => {});
 
   String _activeApiDomain = JmConfig.defaultApiDomains.first;
   String _activeImageDomain = JmConfig.defaultImageDomains.first;
@@ -156,10 +162,31 @@ class DomainManager {
   String _customImageMirror = '';
   int _lastPersistEmitMs = 0;
 
+  String get currentNetworkProfile => _currentProfile;
   String get activeApiDomain => _activeApiDomain;
   String get activeImageDomain => _activeImageDomain;
   String get appVersion => _appVersion;
   String get customImageMirror => _customImageMirror;
+
+  void switchNetworkProfile(String profile) {
+    final normalized = profile.trim().isEmpty ? 'default' : profile.trim();
+    if (normalized == _currentProfile) return;
+    _currentProfile = normalized;
+    _demotedApiDomains.clear();
+    _demotedImageDomains.clear();
+    if (_pinnedApiDomain == null) {
+      final rankedApi = allApiDomains;
+      if (rankedApi.isNotEmpty) {
+        _activeApiDomain = rankedApi.first;
+      }
+    }
+    if (_pinnedImageDomain == null) {
+      final rankedImg = allImageDomains;
+      if (rankedImg.isNotEmpty) {
+        _activeImageDomain = rankedImg.first;
+      }
+    }
+  }
 
   List<String> get customApiDomains => List.unmodifiable(_customApiDomains);
   List<String> get customImageDomains => List.unmodifiable(_customImageDomains);
@@ -275,10 +302,25 @@ class DomainManager {
     return result;
   }
 
-  Map<String, dynamic> exportHealthJson() => {
-        'api': _apiHealth.map((k, v) => MapEntry(k, v.toJson())),
-        'image': _imageHealth.map((k, v) => MapEntry(k, v.toJson())),
-      };
+  Map<String, dynamic> exportHealthJson() {
+    final allBuckets = <String>{
+      ..._apiHealthProfiles.keys,
+      ..._imageHealthProfiles.keys,
+    };
+    return {
+      'api': _apiHealth.map((k, v) => MapEntry(k, v.toJson())),
+      'image': _imageHealth.map((k, v) => MapEntry(k, v.toJson())),
+      'profiles': {
+        for (final bucket in allBuckets)
+          bucket: {
+            'api': (_apiHealthProfiles[bucket] ?? const {})
+                .map((k, v) => MapEntry(k, v.toJson())),
+            'image': (_imageHealthProfiles[bucket] ?? const {})
+                .map((k, v) => MapEntry(k, v.toJson())),
+          },
+      },
+    };
+  }
 
   void _loadHealthJson(Map<String, dynamic> raw) {
     final now = _clockMs();
@@ -301,8 +343,34 @@ class DomainManager {
       }
     }
 
-    hydrate(raw['api'], _apiHealth);
-    hydrate(raw['image'], _imageHealth);
+    final profilesRaw = JsonParsers.asMap(raw['profiles']);
+    for (final entry in profilesRaw.entries) {
+      final bucket = entry.key.trim();
+      if (bucket.isEmpty) continue;
+      final bucketMap = JsonParsers.asMap(entry.value);
+      hydrate(
+        bucketMap['api'],
+        _apiHealthProfiles.putIfAbsent(bucket, () => {}),
+      );
+      hydrate(
+        bucketMap['image'],
+        _imageHealthProfiles.putIfAbsent(bucket, () => {}),
+      );
+    }
+
+    if ((_apiHealthProfiles['default']?.isEmpty ?? true) && raw['api'] != null) {
+      hydrate(
+        raw['api'],
+        _apiHealthProfiles.putIfAbsent('default', () => {}),
+      );
+    }
+    if ((_imageHealthProfiles['default']?.isEmpty ?? true) &&
+        raw['image'] != null) {
+      hydrate(
+        raw['image'],
+        _imageHealthProfiles.putIfAbsent('default', () => {}),
+      );
+    }
   }
 
   void _emitHealthChanged({bool force = false}) {

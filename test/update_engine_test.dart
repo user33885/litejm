@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litejm/app/providers.dart';
 import 'package:litejm/core/models/user_models.dart';
+import 'package:litejm/core/network/cloudflare_ip_optimizer_core.dart';
 import 'package:litejm/core/network/domain_manager.dart';
 import 'package:litejm/core/network/jm_http_client.dart';
 import 'package:litejm/core/storage/local_store.dart';
@@ -271,6 +272,7 @@ void main() {
                 'appVersionOverride': '2.1.20',
                 'extraApiDomains': ['hot-api.example.com'],
                 'extraImageDomains': ['hot-cdn.example.com'],
+                'extraCloudflareIps': ['104.18.4.250', '198.41.200.13'],
                 'uiOverrides': {
                   'brandTitle': 'LiteJM+',
                   'accentColorHex': '#3B82F6',
@@ -309,13 +311,25 @@ void main() {
         tmp,
         outcomeType: InstallOutcomeType.permissionRequired,
       );
-      final settingsNotifier = SettingsNotifier(store, httpClient, dm, service);
+      final cfOpt = CloudflareIpOptimizerCore(
+        seedIps: const ['141.101.120.15'],
+        probeFn: (ip, host, path) async =>
+            CfIpProbeResult(ip: ip, ok: true, latencyMs: 88, statusCode: 200),
+      );
+      final settingsNotifier = SettingsNotifier(
+        store,
+        httpClient,
+        dm,
+        service,
+        cfOpt,
+      );
       final notifier = UpdateNotifier(
         store,
         service,
         installer,
         dm,
         settingsNotifier,
+        cfOpt,
       );
 
       // 1. Silent startup check applies hot-config & increments popup nonce
@@ -324,6 +338,8 @@ void main() {
       expect(notifier.state.pendingPopupNonce, 1);
       expect(dm.allApiDomains, contains('hot-api.example.com'));
       expect(dm.allImageDomains, contains('hot-cdn.example.com'));
+      expect(cfOpt.allCandidateIps, contains('104.18.4.250'));
+      expect(cfOpt.allCandidateIps, isNot(contains('198.41.200.13')));
       expect(dm.appVersion, '2.1.20');
       expect(notifier.state.hotConfig.uiOverrides.brandTitle, 'LiteJM+');
       expect(notifier.state.hotAssetBytes['app_icon'], hotIconBytes);

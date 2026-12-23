@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/models/user_models.dart';
+import '../../core/network/cloudflare_ip_optimizer.dart';
 import '../../core/network/domain_manager.dart';
 import '../../core/network/jm_config.dart';
+import '../../core/network/network_monitor.dart';
 import '../../core/storage/cache_service.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
@@ -20,12 +22,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   List<DomainProbeResult> _imgProbes = const [];
   bool _probingApi = false;
   bool _probingImg = false;
+  bool _probingCf = false;
   bool _discovering = false;
   bool _testingProxy = false;
   int _cacheBytes = 0;
 
   late final TextEditingController _proxyController;
   late final TextEditingController _mirrorController;
+  late final CloudflareIpOptimizerCore _cfOptimizer;
+
+  void _onCfOptimizerChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
@@ -33,11 +41,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final settings = ref.read(settingsProvider);
     _proxyController = TextEditingController(text: settings.proxyAddress);
     _mirrorController = TextEditingController(text: settings.customImageMirror);
+    _cfOptimizer = ref.read(cloudflareOptimizerProvider);
+    _cfOptimizer.addListener(_onCfOptimizerChanged);
     _refreshCacheSize();
   }
 
   @override
   void dispose() {
+    _cfOptimizer.removeListener(_onCfOptimizerChanged);
     _proxyController.dispose();
     _mirrorController.dispose();
     super.dispose();
@@ -138,6 +149,41 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
+  Future<void> _reprobeCloudflareIps() async {
+    if (_probingCf || kIsWeb) return;
+    setState(() => _probingCf = true);
+    try {
+      await ref.read(networkCoordinatorProvider).checkAndApply(force: true);
+      final optimizer = ref.read(cloudflareOptimizerProvider);
+      await optimizer.refresh(force: true);
+      ref.read(jmHttpClientProvider).resetConnectionPool();
+      if (!mounted) return;
+      final snap = optimizer.statusSnapshot();
+      setState(() => _probingCf = false);
+      if (snap.activeIp.isNotEmpty) {
+        _snack(
+          '优选完成：${snap.activeIp} · ${snap.activeLatencyMs} ms（${snap.healthyCount} 可用）',
+        );
+      } else {
+        _snack('未找到更优节点，已保持默认解析');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _probingCf = false);
+      _snack('优选失败：$e');
+    }
+  }
+
+  String _formatCfSubtitle(bool enabled, CfOptimizerStatus snap) {
+    if (kIsWeb) return '仅客户端支持直连优选';
+    if (!enabled) return '已关闭';
+    if (_probingCf || snap.isProbing) return '正在测速优选节点...';
+    if (snap.activeIp.isNotEmpty) {
+      return '${snap.activeIp} · ${snap.activeLatencyMs} ms（${snap.healthyCount} 可用）';
+    }
+    return '自动优选低延迟 Anycast 节点，适配 Wi-Fi 与蜂窝流量';
+  }
+
   Future<void> _saveImageMirror(String value) async {
     final ok = await ref
         .read(settingsProvider.notifier)
@@ -195,6 +241,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final dm = ref.watch(domainManagerProvider);
+    final cfStatus = ref.watch(cloudflareOptimizerProvider).statusSnapshot();
+    final netKind = ref.watch(networkCoordinatorProvider).currentNetwork.kind;
     final theme = Theme.of(context);
 
     final apiProbeMap = {for (final p in _apiProbes) p.domain: p};
@@ -550,6 +598,73 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    SwitchListTile(
+                      title: Text(
+                        kIsWeb ? 'Cloudflare 优选直连（仅客户端）' : 'Cloudflare 优选直连',
+                      ),
+                      subtitle: Text(
+                        _formatCfSubtitle(settings.cfOptimizeEnabled, cfStatus),
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      value: !kIsWeb && settings.cfOptimizeEnabled,
+                      onChanged: kIsWeb
+                          ? null
+                          : (enabled) async {
+                              await ref
+                                  .read(settingsProvider.notifier)
+                                  .setCfOptimizeEnabled(enabled);
+                              if (mounted) setState(() {});
+                            },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: (kIsWeb ||
+                                    !settings.cfOptimizeEnabled ||
+                                    _probingCf)
+                                ? null
+                                : _reprobeCloudflareIps,
+                            icon: _probingCf
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.bolt_rounded, size: 17),
+                            label: const Text('重新优选'),
+                          ),
+                          if (!kIsWeb && netKind != NetworkKind.unknown)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surfaceContainerHighest
+                                    .withValues(alpha: 0.6),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '当前网络：${netKind.label}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                       child: Column(

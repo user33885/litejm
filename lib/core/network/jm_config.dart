@@ -29,16 +29,18 @@ class JmConfig {
     'www.cdngwc.cc',
   ];
 
+  /// Ordered so adjacent entries belong to distinct IP pools, preventing
+  /// hedged image racing from hitting two aliases backed by the same IPs.
   static const List<String> defaultImageDomains = [
     'cdn-msp.jmdanjonproxy.vip',
-    'cdn-msp3.jmdanjonproxy.vip',
     'cdn-msp2.jmapiproxy3.cc',
-    'cdn-msp3.jmapiproxy3.cc',
     'cdn-msp.jmapiproxy1.cc',
     'cdn-msp.jmapiproxy2.cc',
+    'cdn-msp.jmapinodeudzn.net',
+    'cdn-msp3.jmdanjonproxy.vip',
+    'cdn-msp3.jmapiproxy3.cc',
     'cdn-msp2.jmapiproxy2.cc',
     'cdn-msp3.jmapiproxy2.cc',
-    'cdn-msp.jmapinodeudzn.net',
   ];
 
   static const List<({String id, String label})> categoryOptions = [

@@ -24,11 +24,13 @@ class UpdateService {
   UpdateService({
     String? proxyAddress,
     String? dohProviderName,
+    this._cfOptimizeEnabled = true,
     List<String>? manifestUrls,
     Dio? dio,
   })  : _manifestUrls = manifestUrls ?? AppVersionInfo.manifestUrls,
         _proxyAddress = proxyAddress ?? '',
         _dohProviderName = dohProviderName ?? 'system',
+        _ownsAdapter = dio == null,
         _dio = dio ??
             Dio(
               BaseOptions(
@@ -38,35 +40,63 @@ class UpdateService {
                 validateStatus: (_) => true,
               ),
             ) {
-    if (dio == null) {
+    if (_ownsAdapter) {
       configureDioPlatformAdapter(
         _dio,
         proxyAddress: _proxyAddress,
         dohProviderName: _dohProviderName,
+        cfOptimizeEnabled: _cfOptimizeEnabled,
       );
     }
   }
 
   final Dio _dio;
   final List<String> _manifestUrls;
+  final bool _ownsAdapter;
   String _proxyAddress;
   String _dohProviderName;
+  bool _cfOptimizeEnabled;
 
   void updateProxy(String proxyAddress) {
     _proxyAddress = proxyAddress.trim();
+    if (!_ownsAdapter) return;
     configureDioPlatformAdapter(
       _dio,
       proxyAddress: _proxyAddress,
       dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
     );
   }
 
   void updateDohProvider(String dohProviderName) {
     _dohProviderName = dohProviderName.trim();
+    if (!_ownsAdapter) return;
     configureDioPlatformAdapter(
       _dio,
       proxyAddress: _proxyAddress,
       dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
+    );
+  }
+
+  void updateCfOptimizeEnabled(bool enabled) {
+    _cfOptimizeEnabled = enabled;
+    if (!_ownsAdapter) return;
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
+    );
+  }
+
+  void resetConnectionPool() {
+    if (!_ownsAdapter) return;
+    configureDioPlatformAdapter(
+      _dio,
+      proxyAddress: _proxyAddress,
+      dohProviderName: _dohProviderName,
+      cfOptimizeEnabled: _cfOptimizeEnabled,
     );
   }
 

@@ -5,10 +5,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models/user_models.dart';
+import '../core/network/cloudflare_ip_optimizer.dart';
 import '../core/network/domain_manager.dart';
 import '../core/network/image_scheduler.dart';
 import '../core/network/jm_api_client.dart';
+import '../core/network/jm_http_adapter.dart';
 import '../core/network/jm_http_client.dart';
+import '../core/network/network_monitor.dart';
 import '../core/storage/cache_service.dart';
 import '../core/storage/local_store.dart';
 import '../core/update/app_version.dart';
@@ -32,12 +35,25 @@ final decodedImagePoolProvider = Provider<DecodedImagePool>((ref) {
   return pool;
 });
 
+final cloudflareOptimizerProvider = Provider<CloudflareIpOptimizerCore>((ref) {
+  return sharedCloudflareOptimizer;
+});
+
+final networkMonitorProvider = Provider<NetworkMonitor>((ref) {
+  return createPlatformNetworkMonitor();
+});
+
+final imageSchedulerProvider = Provider<ImageLoadScheduler>((ref) {
+  return ImageLoadScheduler(maxConcurrent: 6);
+});
+
 final jmHttpClientProvider = Provider<JmHttpClient>((ref) {
   final store = ref.watch(localStoreProvider);
   final settings = store.loadSettings();
   final client = JmHttpClient(
     proxyAddress: settings.proxyAddress,
     dohProviderName: settings.dohProvider,
+    cfOptimizeEnabled: settings.cfOptimizeEnabled,
   );
   final savedCookies = store.loadSessionCookies();
   if (savedCookies.isNotEmpty) {
@@ -64,13 +80,6 @@ final domainManagerProvider = Provider<DomainManager>((ref) {
   );
 });
 
-final jmApiClientProvider = Provider<JmApiClient>((ref) {
-  return JmApiClient(
-    httpClient: ref.watch(jmHttpClientProvider),
-    domainManager: ref.watch(domainManagerProvider),
-  );
-});
-
 final updateInstallerProvider = Provider<PlatformUpdateInstaller>((ref) {
   return createPlatformUpdateInstaller();
 });
@@ -87,6 +96,75 @@ final updateServiceProvider = Provider<UpdateService>((ref) {
   return UpdateService(
     proxyAddress: settings.proxyAddress,
     dohProviderName: settings.dohProvider,
+    cfOptimizeEnabled: settings.cfOptimizeEnabled,
+  );
+});
+
+class NetworkCoordinator {
+  NetworkCoordinator({
+    required this.monitor,
+    required this.httpClient,
+    required this.updateService,
+    required this.domainManager,
+    required this.imageScheduler,
+    required this.cfOptimizer,
+  });
+
+  final NetworkMonitor monitor;
+  final JmHttpClient httpClient;
+  final UpdateService updateService;
+  final DomainManager domainManager;
+  final ImageLoadScheduler imageScheduler;
+  final CloudflareIpOptimizerCore cfOptimizer;
+
+  bool _bootstrapped = false;
+
+  NetworkSnapshot get currentNetwork => monitor.current;
+
+  Future<bool> checkAndApply({bool force = false}) async {
+    final changed = await monitor.checkChanged(force: force);
+    final snap = monitor.current;
+    if (!_bootstrapped && snap.fingerprint.isNotEmpty) {
+      _bootstrapped = true;
+      _applyProfileTuning(snap.kind);
+    }
+    if (changed) {
+      _applyProfileTuning(snap.kind);
+      clearSharedDohCache(resetTransport: true);
+      httpClient.resetConnectionPool();
+      updateService.resetConnectionPool();
+      unawaited(cfOptimizer.onNetworkChanged());
+    }
+    return changed;
+  }
+
+  void _applyProfileTuning(NetworkKind kind) {
+    domainManager.switchNetworkProfile(kind.profileBucket);
+    imageScheduler.setMaxConcurrent(
+      kind == NetworkKind.cellular ? 4 : 6,
+    );
+  }
+}
+
+final networkCoordinatorProvider = Provider<NetworkCoordinator>((ref) {
+  return NetworkCoordinator(
+    monitor: ref.watch(networkMonitorProvider),
+    httpClient: ref.watch(jmHttpClientProvider),
+    updateService: ref.watch(updateServiceProvider),
+    domainManager: ref.watch(domainManagerProvider),
+    imageScheduler: ref.watch(imageSchedulerProvider),
+    cfOptimizer: ref.watch(cloudflareOptimizerProvider),
+  );
+});
+
+final jmApiClientProvider = Provider<JmApiClient>((ref) {
+  final coordinator = ref.watch(networkCoordinatorProvider);
+  return JmApiClient(
+    httpClient: ref.watch(jmHttpClientProvider),
+    domainManager: ref.watch(domainManagerProvider),
+    imageScheduler: ref.watch(imageSchedulerProvider),
+    cfOptimizer: ref.watch(cloudflareOptimizerProvider),
+    onBeforeRequest: () => coordinator.checkAndApply(),
   );
 });
 
@@ -95,13 +173,16 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
     this._store,
     this._httpClient,
     this._domainManager,
-    this._updateService,
-  ) : super(_store.loadSettings());
+    this._updateService, [
+    CloudflareIpOptimizerCore? cfOptimizer,
+  ])  : _cfOptimizer = cfOptimizer ?? sharedCloudflareOptimizer,
+        super(_store.loadSettings());
 
   final LocalStore _store;
   final JmHttpClient _httpClient;
   final DomainManager _domainManager;
   final UpdateService _updateService;
+  final CloudflareIpOptimizerCore _cfOptimizer;
 
   Future<void> update(AppSettingsData next) async {
     if (!mounted) return;
@@ -133,6 +214,16 @@ class SettingsNotifier extends StateNotifier<AppSettingsData> {
     _httpClient.updateDohProvider(clean);
     _updateService.updateDohProvider(clean);
     await update(state.copyWith(dohProvider: clean));
+  }
+
+  Future<void> setCfOptimizeEnabled(bool enabled) async {
+    _cfOptimizer.setEnabled(enabled);
+    _httpClient.updateCfOptimizeEnabled(enabled);
+    _updateService.updateCfOptimizeEnabled(enabled);
+    if (enabled) {
+      unawaited(_cfOptimizer.warmUpIfNeeded());
+    }
+    await update(state.copyWith(cfOptimizeEnabled: enabled));
   }
 
   Future<bool> setCustomImageMirror(String rawMirror) async {
@@ -206,6 +297,7 @@ final settingsProvider =
     ref.watch(jmHttpClientProvider),
     ref.watch(domainManagerProvider),
     ref.watch(updateServiceProvider),
+    ref.watch(cloudflareOptimizerProvider),
   );
 });
 
@@ -512,8 +604,10 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
     this._service,
     this._installer,
     this._domainManager,
-    this._settingsNotifier,
-  ) : super(UpdateState(hotConfig: _store.loadHotConfig())) {
+    this._settingsNotifier, [
+    CloudflareIpOptimizerCore? cfOptimizer,
+  ])  : _cfOptimizer = cfOptimizer ?? sharedCloudflareOptimizer,
+        super(UpdateState(hotConfig: _store.loadHotConfig())) {
     _hydratePersistedHotConfig();
   }
 
@@ -522,6 +616,7 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
   final PlatformUpdateInstaller _installer;
   final DomainManager _domainManager;
   final SettingsNotifier _settingsNotifier;
+  final CloudflareIpOptimizerCore _cfOptimizer;
 
   CancelToken? _downloadCancelToken;
   int _lastProgressUiEmitMs = 0;
@@ -534,6 +629,7 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
         extraImageDomains: cfg.extraImageDomains,
         appVersionOverride: cfg.appVersionOverride,
       );
+      _cfOptimizer.setExtraIps(cfg.extraCloudflareIps);
       _loadCachedHotAssets(cfg);
     }
   }
@@ -631,6 +727,7 @@ class UpdateNotifier extends StateNotifier<UpdateState> {
       extraImageDomains: cfg.extraImageDomains,
       appVersionOverride: cfg.appVersionOverride,
     );
+    _cfOptimizer.setExtraIps(cfg.extraCloudflareIps);
     await _store.saveHotConfig(cfg);
     if (!mounted) return;
     state = state.copyWith(hotConfig: cfg);
@@ -886,5 +983,6 @@ final updateProvider = StateNotifierProvider<UpdateNotifier, UpdateState>((ref) 
     ref.watch(updateInstallerProvider),
     ref.watch(domainManagerProvider),
     ref.watch(settingsProvider.notifier),
+    ref.watch(cloudflareOptimizerProvider),
   );
 });

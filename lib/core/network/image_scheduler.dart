@@ -30,10 +30,20 @@ class _SharedTask<T> {
 /// Priority-aware concurrency limiter, in-flight deduplicator, and ref-counted
 /// cancellation scheduler for comic covers and pages.
 class ImageLoadScheduler {
-  ImageLoadScheduler({this.maxConcurrent = 6});
+  ImageLoadScheduler({int maxConcurrent = 6})
+      : _maxConcurrent = maxConcurrent.clamp(1, 12);
 
-  final int maxConcurrent;
+  int _maxConcurrent;
   int _active = 0;
+
+  int get maxConcurrent => _maxConcurrent;
+
+  void setMaxConcurrent(int next) {
+    final clamped = next.clamp(1, 12);
+    if (_maxConcurrent == clamped) return;
+    _maxConcurrent = clamped;
+    _pump();
+  }
 
   final Queue<_SharedTask<dynamic>> _highQueue = Queue();
   final Queue<_SharedTask<dynamic>> _normalQueue = Queue();
@@ -134,7 +144,7 @@ class ImageLoadScheduler {
   }
 
   void _pump() {
-    while (_active < maxConcurrent) {
+    while (_active < _maxConcurrent) {
       final task = _dequeueNext();
       if (task == null) break;
       if (task.cancelledAll || task.waiters.isEmpty) {

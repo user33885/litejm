@@ -7,12 +7,18 @@ void configureDioPlatformAdapter(
   Dio dio, {
   String? proxyAddress,
   String? dohProviderName,
+  bool? cfOptimizeEnabled,
 }) {
   impl.configureDioPlatformAdapter(
     dio,
     proxyAddress: proxyAddress,
     dohProviderName: dohProviderName,
+    cfOptimizeEnabled: cfOptimizeEnabled,
   );
+}
+
+void clearSharedDohCache({bool resetTransport = true}) {
+  impl.clearSharedDohCache(resetTransport: resetTransport);
 }
 
 bool shouldUseWebLocalProxy() => impl.shouldUseWebLocalProxy();

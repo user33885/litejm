@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,15 +29,18 @@ class LiteJmApp extends ConsumerStatefulWidget {
   ConsumerState<LiteJmApp> createState() => _LiteJmAppState();
 }
 
-class _LiteJmAppState extends ConsumerState<LiteJmApp> {
+class _LiteJmAppState extends ConsumerState<LiteJmApp>
+    with WidgetsBindingObserver {
   late final GoRouter _router;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _router = createAppRouter();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      unawaited(ref.read(networkCoordinatorProvider).checkAndApply(force: true));
       if (ref.read(settingsProvider).autoCheckUpdate) {
         ref.read(updateProvider.notifier).checkForUpdates(silent: true);
       }
@@ -43,7 +48,15 @@ class _LiteJmAppState extends ConsumerState<LiteJmApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(networkCoordinatorProvider).checkAndApply(force: true));
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
   }

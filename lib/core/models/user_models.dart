@@ -265,6 +265,7 @@ class AppSettingsData {
     this.preloadCount = 4,
     this.proxyAddress = '',
     this.dohProvider = 'aliDns',
+    this.cfOptimizeEnabled = true,
     this.customImageMirror = '',
     this.preferredApiDomain = '',
     this.preferredImageDomain = '',
@@ -280,6 +281,7 @@ class AppSettingsData {
   final int preloadCount;
   final String proxyAddress;
   final String dohProvider;
+  final bool cfOptimizeEnabled;
   final String customImageMirror;
   final String preferredApiDomain;
   final String preferredImageDomain;
@@ -295,6 +297,7 @@ class AppSettingsData {
     int? preloadCount,
     String? proxyAddress,
     String? dohProvider,
+    bool? cfOptimizeEnabled,
     String? customImageMirror,
     String? preferredApiDomain,
     String? preferredImageDomain,
@@ -310,6 +313,7 @@ class AppSettingsData {
       preloadCount: preloadCount ?? this.preloadCount,
       proxyAddress: proxyAddress ?? this.proxyAddress,
       dohProvider: dohProvider ?? this.dohProvider,
+      cfOptimizeEnabled: cfOptimizeEnabled ?? this.cfOptimizeEnabled,
       customImageMirror: customImageMirror ?? this.customImageMirror,
       preferredApiDomain: preferredApiDomain ?? this.preferredApiDomain,
       preferredImageDomain: preferredImageDomain ?? this.preferredImageDomain,
@@ -341,6 +345,8 @@ class AppSettingsData {
       preloadCount: JsonParsers.asInt(json['preloadCount'], fallback: 4).clamp(1, 8),
       proxyAddress: JsonParsers.asString(json['proxyAddress']),
       dohProvider: validDoh,
+      cfOptimizeEnabled:
+          JsonParsers.asBool(json['cfOptimizeEnabled'], fallback: true),
       customImageMirror: JsonParsers.asString(json['customImageMirror']),
       preferredApiDomain: JsonParsers.asString(json['preferredApiDomain']),
       preferredImageDomain: JsonParsers.asString(json['preferredImageDomain']),
@@ -359,6 +365,7 @@ class AppSettingsData {
         'preloadCount': preloadCount,
         'proxyAddress': proxyAddress,
         'dohProvider': dohProvider,
+        'cfOptimizeEnabled': cfOptimizeEnabled,
         'customImageMirror': customImageMirror,
         'preferredApiDomain': preferredApiDomain,
         'preferredImageDomain': preferredImageDomain,

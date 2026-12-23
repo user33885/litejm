@@ -9,10 +9,12 @@ import 'package:litejm/app/app.dart';
 import 'package:litejm/app/providers.dart';
 import 'package:litejm/core/models/comic_models.dart';
 import 'package:litejm/core/models/user_models.dart';
+import 'package:litejm/core/network/cloudflare_ip_optimizer_core.dart';
 import 'package:litejm/core/network/domain_manager.dart';
 import 'package:litejm/core/network/image_scheduler.dart';
 import 'package:litejm/core/network/jm_api_client.dart';
 import 'package:litejm/core/network/jm_http_client.dart';
+import 'package:litejm/core/network/network_monitor.dart';
 import 'package:litejm/core/storage/cache_service.dart';
 import 'package:litejm/core/storage/local_store.dart';
 import 'package:litejm/core/update/app_version.dart';
@@ -423,11 +425,29 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
+      final fakeCfOpt = CloudflareIpOptimizerCore(
+        seedIps: const ['104.18.4.250', '141.101.120.15'],
+        probeFn: (ip, host, path) async => CfIpProbeResult(
+          ip: ip,
+          ok: true,
+          latencyMs: ip == '104.18.4.250' ? 82 : 135,
+          statusCode: 200,
+        ),
+      );
+      final fakeNetMonitor = NetworkMonitor(
+        snapshotProvider: () async => const NetworkSnapshot(
+          kind: NetworkKind.wifi,
+          fingerprint: 'wifi|wlan0:192.168.1',
+        ),
+      );
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             localStoreProvider.overrideWithValue(store),
             jmApiClientProvider.overrideWithValue(fakeApi),
+            cloudflareOptimizerProvider.overrideWithValue(fakeCfOpt),
+            networkMonitorProvider.overrideWithValue(fakeNetMonitor),
             imageByteCacheProvider.overrideWithValue(_MemoryImageByteCache()),
             updateServiceProvider.overrideWithValue(_StubUpdateService()),
             updateInstallerProvider.overrideWithValue(_StubUpdateInstaller()),
@@ -463,6 +483,23 @@ void main() {
         scrollable: settingsScroll,
       );
       expect(find.text('网络加速'), findsOneWidget);
+      expect(find.text('Cloudflare 优选直连'), findsOneWidget);
+      expect(find.text('重新优选'), findsOneWidget);
+      expect(find.text('当前网络：Wi-Fi / 有线'), findsOneWidget);
+      await tester.ensureVisible(find.text('重新优选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重新优选'));
+      await tester.pumpAndSettle();
+      expect(find.text('104.18.4.250 · 82 ms（2 可用）'), findsOneWidget);
+      expect(find.text('优选完成：104.18.4.250 · 82 ms（2 可用）'), findsOneWidget);
+      await tester.ensureVisible(find.text('Cloudflare 优选直连'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cloudflare 优选直连'));
+      await tester.pumpAndSettle();
+      expect(store.loadSettings().cfOptimizeEnabled, isFalse);
+      await tester.tap(find.text('Cloudflare 优选直连'));
+      await tester.pumpAndSettle();
+      expect(store.loadSettings().cfOptimizeEnabled, isTrue);
       expect(find.text('阿里 DNS'), findsOneWidget);
       expect(find.text('测试连接'), findsOneWidget);
       await tester.ensureVisible(find.text('腾讯 DNS'));

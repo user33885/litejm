@@ -4,7 +4,10 @@ void configureDioPlatformAdapter(
   Dio dio, {
   String? proxyAddress,
   String? dohProviderName,
+  bool? cfOptimizeEnabled,
 }) {}
+
+void clearSharedDohCache({bool resetTransport = true}) {}
 
 bool shouldUseWebLocalProxy() {
   final host = Uri.base.host.toLowerCase();

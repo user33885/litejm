@@ -134,6 +134,7 @@ class HotConfigData {
     this.appVersionOverride = '',
     this.extraApiDomains = const [],
     this.extraImageDomains = const [],
+    this.extraCloudflareIps = const [],
     this.notice = const RemoteNotice(),
     this.uiOverrides = const UiHotOverrides(),
     this.assets = const {},
@@ -143,6 +144,7 @@ class HotConfigData {
   final String appVersionOverride;
   final List<String> extraApiDomains;
   final List<String> extraImageDomains;
+  final List<String> extraCloudflareIps;
   final RemoteNotice notice;
   final UiHotOverrides uiOverrides;
   final Map<String, HotAssetEntry> assets;
@@ -165,6 +167,7 @@ class HotConfigData {
       appVersionOverride: JsonParsers.asString(json['appVersionOverride']),
       extraApiDomains: JsonParsers.asStringList(json['extraApiDomains']),
       extraImageDomains: JsonParsers.asStringList(json['extraImageDomains']),
+      extraCloudflareIps: JsonParsers.asStringList(json['extraCloudflareIps']),
       notice: RemoteNotice.fromJson(JsonParsers.asMap(json['notice'])),
       uiOverrides:
           UiHotOverrides.fromJson(JsonParsers.asMap(json['uiOverrides'])),
@@ -177,6 +180,7 @@ class HotConfigData {
         'appVersionOverride': appVersionOverride,
         'extraApiDomains': extraApiDomains,
         'extraImageDomains': extraImageDomains,
+        'extraCloudflareIps': extraCloudflareIps,
         'notice': notice.toJson(),
         'uiOverrides': uiOverrides.toJson(),
         'assets': assets.map((k, v) => MapEntry(k, v.toJson())),

@@ -9,6 +9,7 @@ import '../models/comic_models.dart';
 import '../models/json_parsers.dart';
 import '../models/user_models.dart';
 import '../storage/cache_service.dart';
+import 'cloudflare_ip_optimizer.dart';
 import 'domain_manager.dart';
 import 'image_scheduler.dart';
 import 'jm_config.dart';
@@ -59,13 +60,20 @@ class JmApiClient {
     required this.httpClient,
     required this.domainManager,
     ImageLoadScheduler? imageScheduler,
-    this.hedgeDelay = const Duration(milliseconds: 2200),
-  }) : imageScheduler = imageScheduler ?? ImageLoadScheduler(maxConcurrent: 6);
+    this._cfOptimizer,
+    this.onBeforeRequest,
+    this.hedgeDelay = const Duration(milliseconds: 2000),
+    Duration? imageHedgeDelay,
+  })  : imageScheduler = imageScheduler ?? ImageLoadScheduler(maxConcurrent: 6),
+        imageHedgeDelay = imageHedgeDelay ?? const Duration(milliseconds: 1500);
 
   final JmHttpClient httpClient;
   final DomainManager domainManager;
   final ImageLoadScheduler imageScheduler;
+  final CloudflareIpOptimizerCore? _cfOptimizer;
+  final Future<void> Function()? onBeforeRequest;
   final Duration hedgeDelay;
+  final Duration imageHedgeDelay;
 
   Completer<void>? _initCompleter;
   bool _initialized = false;
@@ -107,6 +115,14 @@ class JmApiClient {
 
   Future<void> _runInitialization(Completer<void> completer) async {
     try {
+      await onBeforeRequest?.call();
+      final optimizer = _cfOptimizer;
+      if (optimizer != null &&
+          optimizer.enabled &&
+          httpClient.proxyAddress.isEmpty) {
+        unawaited(optimizer.warmUpIfNeeded());
+      }
+
       // Refresh remote server list asynchronously without blocking cold start.
       final discoverFuture = domainManager
           .discoverApiDomains()
@@ -920,6 +936,7 @@ class JmApiClient {
     String normalizedPath,
     CancelToken cancelToken,
   ) async {
+    await onBeforeRequest?.call();
     final headers = <String, String>{
       'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
       'X-Requested-With': 'com.JMComic3.app',
@@ -958,6 +975,7 @@ class JmApiClient {
     return _executeHedgedCandidates<Uint8List>(
       candidates: domains,
       externalCancel: cancelToken,
+      hedgeDelayOverride: imageHedgeDelay,
       attempt: (host, token) async {
         final sw = Stopwatch()..start();
         try {
@@ -1003,6 +1021,7 @@ class JmApiClient {
     CancelToken? cancelToken,
   }) async {
     await ensureInitialized();
+    await onBeforeRequest?.call();
     final domains = domainManager.allApiDomains;
 
     Future<dynamic> runSingleHost(String domain, CancelToken? token) async {
@@ -1095,6 +1114,7 @@ class JmApiClient {
     required Future<T> Function(String host, CancelToken token) attempt,
     required Exception Function() fallbackError,
     CancelToken? externalCancel,
+    Duration? hedgeDelayOverride,
   }) async {
     if (candidates.isEmpty) throw fallbackError();
     if (externalCancel?.isCancelled ?? false) {
@@ -1113,6 +1133,7 @@ class JmApiClient {
           secondary: candidates[1],
           attempt: attempt,
           externalCancel: externalCancel,
+          delay: hedgeDelayOverride ?? hedgeDelay,
         );
       } on JmApiException catch (e) {
         if (e.statusCode == 401) rethrow;
@@ -1171,6 +1192,7 @@ class JmApiClient {
     required String primary,
     required String secondary,
     required Future<T> Function(String host, CancelToken token) attempt,
+    required Duration delay,
     CancelToken? externalCancel,
   }) {
     final completer = Completer<T>();
@@ -1260,7 +1282,7 @@ class JmApiClient {
       launch(secondary, secondaryToken, primaryToken, isPrimary: false);
     };
 
-    hedgeTimer = Timer(hedgeDelay, startSecondary);
+    hedgeTimer = Timer(delay, startSecondary);
     launch(primary, primaryToken, secondaryToken, isPrimary: true);
 
     return completer.future;

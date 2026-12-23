@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
+import 'cf_cidr.dart';
+import 'cloudflare_ip_optimizer_io.dart';
 import 'doh_resolver.dart';
 import 'socks5_connector.dart';
 
@@ -17,14 +19,22 @@ DohProvider _parseDohProvider(String? raw) {
   return DohProvider.system;
 }
 
+void clearSharedDohCache({bool resetTransport = true}) {
+  _sharedDohResolver.clearCache(resetTransport: resetTransport);
+}
+
 void configureDioPlatformAdapter(
   Dio dio, {
   String? proxyAddress,
   String? dohProviderName,
+  bool? cfOptimizeEnabled,
 }) {
   final trimmed = proxyAddress?.trim() ?? '';
   if (dohProviderName != null) {
     _sharedDohResolver.setProvider(_parseDohProvider(dohProviderName));
+  }
+  if (cfOptimizeEnabled != null) {
+    sharedCloudflareOptimizer.setEnabled(cfOptimizeEnabled);
   }
 
   final socks5Config = Socks5ProxyConfig.tryParse(trimmed);
@@ -53,7 +63,7 @@ void configureDioPlatformAdapter(
     createHttpClient: () {
       final client = HttpClient()
         ..maxConnectionsPerHost = 8
-        ..idleTimeout = const Duration(seconds: 30)
+        ..idleTimeout = const Duration(seconds: 25)
         ..autoUncompress = true;
 
       if (socks5Config != null) {
@@ -89,11 +99,101 @@ void configureDioPlatformAdapter(
         final isLocal = uri.host == 'localhost' ||
             uri.host == '127.0.0.1' ||
             uri.host == '::1';
-        if (!isLocal && _sharedDohResolver.provider != DohProvider.system) {
-          final ips = await _sharedDohResolver.resolve(uri.host);
-          if (ips.isNotEmpty) {
-            return _startDohConnectTask(uri, ips, targetPort);
+        if (isLocal) {
+          if (uri.scheme == 'https') {
+            return SecureSocket.startConnect(uri.host, targetPort);
           }
+          return Socket.startConnect(uri.host, targetPort);
+        }
+
+        final candidates = <InternetAddress>[];
+        final seen = <String>{};
+        final optimizedSet = <String>{};
+
+        void addCandidate(InternetAddress addr, {bool isOptimized = false}) {
+          if (seen.add(addr.address)) {
+            candidates.add(addr);
+            if (isOptimized) optimizedSet.add(addr.address);
+          }
+        }
+
+        if (uri.scheme == 'https' &&
+            sharedCloudflareOptimizer.enabled &&
+            sharedCloudflareOptimizer.isCloudflareHost(uri.host)) {
+          final optIps = sharedCloudflareOptimizer.candidateIpsForHost(
+            uri.host,
+            limit: 2,
+          );
+          if (optIps.isEmpty) {
+            unawaited(sharedCloudflareOptimizer.warmUpIfNeeded());
+          } else {
+            for (final raw in optIps) {
+              final parsed = InternetAddress.tryParse(raw);
+              if (parsed != null) addCandidate(parsed, isOptimized: true);
+            }
+          }
+        }
+
+        // 2. Resolve via DoH (dual-stack A + AAAA) when enabled.
+        if (_sharedDohResolver.provider != DohProvider.system) {
+          final dohIps = await _sharedDohResolver.resolve(uri.host);
+          if (dohIps.isNotEmpty) {
+            // Learn newly discovered custom/JM domains hosted behind Cloudflare.
+            if (uri.scheme == 'https' &&
+                !sharedCloudflareOptimizer.isCloudflareHost(uri.host) &&
+                dohIps.any((a) => CfCidr.isCloudflareIp(a.address))) {
+              sharedCloudflareOptimizer.markCloudflareHost(uri.host);
+              if (sharedCloudflareOptimizer.enabled) {
+                final optIps = sharedCloudflareOptimizer.candidateIpsForHost(
+                  uri.host,
+                  limit: 2,
+                );
+                if (optIps.isEmpty) {
+                  unawaited(sharedCloudflareOptimizer.warmUpIfNeeded());
+                } else {
+                  for (final raw in optIps.reversed) {
+                    final parsed = InternetAddress.tryParse(raw);
+                    if (parsed != null && seen.add(parsed.address)) {
+                      candidates.insert(0, parsed);
+                      optimizedSet.add(parsed.address);
+                    }
+                  }
+                }
+              }
+            }
+            if (optimizedSet.isNotEmpty) {
+              // Prioritize native IPv6 ahead of default IPv4 fallback when
+              // optimized IPv4 Cloudflare Anycast IPs already lead the race.
+              for (final ip in dohIps) {
+                if (ip.type == InternetAddressType.IPv6) addCandidate(ip);
+              }
+              for (final ip in dohIps) {
+                if (ip.type != InternetAddressType.IPv6) addCandidate(ip);
+              }
+            } else {
+              for (final ip in dohIps) {
+                addCandidate(ip);
+              }
+            }
+          }
+        }
+
+        if (candidates.isNotEmpty) {
+          return raceHappyEyeballsConnect(
+            uri: uri,
+            candidates: candidates.take(4).toList(),
+            port: targetPort,
+            onCandidateSuccess: (ip, ms) {
+              if (optimizedSet.contains(ip.address)) {
+                sharedCloudflareOptimizer.recordSuccess(ip.address, ms);
+              }
+            },
+            onCandidateFailure: (ip) {
+              if (optimizedSet.contains(ip.address)) {
+                sharedCloudflareOptimizer.recordFailure(ip.address);
+              }
+            },
+          );
         }
 
         if (uri.scheme == 'https') {
@@ -107,62 +207,285 @@ void configureDioPlatformAdapter(
   );
 }
 
-ConnectionTask<Socket> _startDohConnectTask(
-  Uri uri,
-  List<InternetAddress> ips,
-  int port,
-) {
+/// RFC 8305-style staggered Happy Eyeballs connector with per-IP timeout and
+/// strict socket cleanup. Prevents a single congested or blackholed cellular IP
+/// from blocking the entire 6-second request timeout.
+ConnectionTask<Socket> raceHappyEyeballsConnect({
+  required Uri uri,
+  required List<InternetAddress> candidates,
+  required int port,
+  Duration staggerDelay = const Duration(milliseconds: 280),
+  Duration perAttemptTimeout = const Duration(milliseconds: 2400),
+  bool allowSystemFallback = true,
+  Future<ConnectionTask<Socket>> Function(InternetAddress ip, int port)?
+      connectFn,
+  void Function(InternetAddress ip, int latencyMs)? onCandidateSuccess,
+  void Function(InternetAddress ip)? onCandidateFailure,
+}) {
+  final startTcpConnect = connectFn ?? Socket.startConnect;
   var cancelled = false;
-  Socket? activeRaw;
-  ConnectionTask<Socket>? activeTask;
+  var won = false;
+  Completer<Socket>? activeCompleter;
+  final activeTasks = <ConnectionTask<Socket>>{};
+  final activeRawSockets = <Socket>{};
+  final timers = <Timer>{};
+
+  void cancelTaskSafely(ConnectionTask<Socket> task) {
+    try {
+      task.cancel();
+    } catch (_) {}
+    unawaited(
+      task.socket.then(
+        (s) {
+          try {
+            s.destroy();
+          } catch (_) {}
+        },
+        onError: (_) {},
+      ),
+    );
+  }
+
+  void cleanupAllExcept(Socket? winner) {
+    for (final t in timers) {
+      t.cancel();
+    }
+    timers.clear();
+    for (final task in activeTasks.toList()) {
+      cancelTaskSafely(task);
+    }
+    activeTasks.clear();
+    for (final s in activeRawSockets.toList()) {
+      if (!identical(s, winner)) {
+        try {
+          s.destroy();
+        } catch (_) {}
+      }
+    }
+    activeRawSockets.clear();
+  }
 
   Future<Socket> connect() async {
-    Object? lastErr;
-    for (final ip in ips.take(2)) {
-      if (cancelled) throw const SocketException('Connection cancelled');
+    if (candidates.isEmpty) {
+      if (!allowSystemFallback) {
+        throw const SocketException('No connection candidates');
+      }
+      final fallback = uri.scheme == 'https'
+          ? await SecureSocket.startConnect(uri.host, port)
+          : await Socket.startConnect(uri.host, port);
+      if (cancelled) {
+        cancelTaskSafely(fallback);
+        throw const SocketException('Connection attempt cancelled');
+      }
+      activeTasks.add(fallback);
       try {
-        final task = await Socket.startConnect(ip, port);
-        activeTask = task;
-        final raw = await task.socket;
+        final sock = await fallback.socket;
+        activeTasks.remove(fallback);
         if (cancelled) {
-          raw.destroy();
-          throw const SocketException('Connection cancelled');
+          sock.destroy();
+          throw const SocketException('Connection attempt cancelled');
         }
-        if (uri.scheme == 'https') {
-          activeRaw = raw;
-          final secured = await SecureSocket.secure(raw, host: uri.host);
-          activeRaw = null;
-          if (cancelled) {
-            secured.destroy();
-            throw const SocketException('Connection cancelled');
-          }
-          return secured;
-        }
-        return raw;
-      } catch (e) {
-        activeRaw?.destroy();
-        activeRaw = null;
-        lastErr = e;
+        return sock;
+      } catch (_) {
+        activeTasks.remove(fallback);
+        rethrow;
       }
     }
 
-    if (cancelled) throw const SocketException('Connection cancelled');
-    final fallbackTask = uri.scheme == 'https'
-        ? await SecureSocket.startConnect(uri.host, port)
-        : await Socket.startConnect(uri.host, port);
-    activeTask = fallbackTask;
-    try {
-      return await fallbackTask.socket;
-    } catch (_) {
-      if (lastErr != null) throw lastErr;
-      rethrow;
+    final completer = Completer<Socket>();
+    activeCompleter = completer;
+    var nextIndex = 0;
+    var failedCount = 0;
+    Object? lastErr;
+
+    late void Function() scheduleNext;
+
+    void finishWithFallbackIfAllFailed() {
+      if (won || cancelled || completer.isCompleted) return;
+      if (failedCount < candidates.length) return;
+
+      if (!allowSystemFallback) {
+        completer.completeError(
+          lastErr ?? const SocketException('All connection candidates failed'),
+        );
+        return;
+      }
+
+      () async {
+        try {
+          final fallbackTask = uri.scheme == 'https'
+              ? await SecureSocket.startConnect(uri.host, port)
+              : await Socket.startConnect(uri.host, port);
+          if (cancelled || won) {
+            cancelTaskSafely(fallbackTask);
+            return;
+          }
+          activeTasks.add(fallbackTask);
+          var fbAccepted = false;
+          unawaited(
+            fallbackTask.socket.then(
+              (s) {
+                if (!fbAccepted) {
+                  try {
+                    s.destroy();
+                  } catch (_) {}
+                }
+              },
+              onError: (_) {},
+            ),
+          );
+          final sock = await fallbackTask.socket;
+          fbAccepted = true;
+          activeTasks.remove(fallbackTask);
+          if (cancelled || won) {
+            sock.destroy();
+            return;
+          }
+          won = true;
+          cleanupAllExcept(sock);
+          if (!completer.isCompleted) completer.complete(sock);
+        } catch (e) {
+          if (!completer.isCompleted) {
+            completer.completeError(lastErr ?? e);
+          }
+        }
+      }();
     }
+
+    void launchAttempt(InternetAddress ip) {
+      if (won || cancelled || completer.isCompleted) return;
+      final sw = Stopwatch()..start();
+      ConnectionTask<Socket>? myTask;
+      Socket? myRaw;
+
+      () async {
+        try {
+          final task = await startTcpConnect(ip, port);
+          myTask = task;
+          if (cancelled || won) {
+            cancelTaskSafely(task);
+            return;
+          }
+          activeTasks.add(task);
+          var rawAccepted = false;
+          unawaited(
+            task.socket.then(
+              (s) {
+                if (!rawAccepted) {
+                  try {
+                    s.destroy();
+                  } catch (_) {}
+                }
+              },
+              onError: (_) {},
+            ),
+          );
+          final raw = await task.socket.timeout(perAttemptTimeout);
+          rawAccepted = true;
+          activeTasks.remove(task);
+          myTask = null;
+
+          if (cancelled || won) {
+            raw.destroy();
+            return;
+          }
+
+          Socket finalSocket = raw;
+          if (uri.scheme == 'https') {
+            myRaw = raw;
+            activeRawSockets.add(raw);
+            final remainingMs = (perAttemptTimeout.inMilliseconds -
+                    sw.elapsedMilliseconds)
+                .clamp(600, perAttemptTimeout.inMilliseconds);
+            final secureFuture = SecureSocket.secure(raw, host: uri.host);
+            var securedAccepted = false;
+            unawaited(
+              secureFuture.then(
+                (s) {
+                  if (!securedAccepted) {
+                    try {
+                      s.destroy();
+                    } catch (_) {}
+                  }
+                },
+                onError: (_) {},
+              ),
+            );
+            final secured = await secureFuture.timeout(
+              Duration(milliseconds: remainingMs),
+            );
+            securedAccepted = true;
+            activeRawSockets.remove(raw);
+            myRaw = null;
+            finalSocket = secured;
+          }
+
+          sw.stop();
+          if (cancelled || won) {
+            finalSocket.destroy();
+            return;
+          }
+
+          won = true;
+          onCandidateSuccess?.call(ip, sw.elapsedMilliseconds.clamp(1, 30000));
+          cleanupAllExcept(finalSocket);
+          if (!completer.isCompleted) {
+            completer.complete(finalSocket);
+          }
+        } catch (e) {
+          sw.stop();
+          if (myTask != null) {
+            activeTasks.remove(myTask);
+            cancelTaskSafely(myTask!);
+            myTask = null;
+          }
+          if (myRaw != null) {
+            activeRawSockets.remove(myRaw);
+            try {
+              myRaw!.destroy();
+            } catch (_) {}
+            myRaw = null;
+          }
+          if (!won && !cancelled) {
+            lastErr = e;
+            onCandidateFailure?.call(ip);
+            failedCount++;
+            // Launch next queued candidate immediately on failure without
+            // waiting for the stagger timer.
+            scheduleNext();
+            finishWithFallbackIfAllFailed();
+          }
+        }
+      }();
+    }
+
+    scheduleNext = () {
+      if (won || cancelled || completer.isCompleted) return;
+      if (nextIndex >= candidates.length) return;
+      final ip = candidates[nextIndex++];
+      launchAttempt(ip);
+      if (nextIndex < candidates.length) {
+        late Timer t;
+        t = Timer(staggerDelay, () {
+          timers.remove(t);
+          scheduleNext();
+        });
+        timers.add(t);
+      }
+    };
+
+    scheduleNext();
+    return completer.future;
   }
 
   return ConnectionTask.fromSocket(connect(), () {
     cancelled = true;
-    activeTask?.cancel();
-    activeRaw?.destroy();
+    cleanupAllExcept(null);
+    if (activeCompleter != null && !activeCompleter!.isCompleted) {
+      activeCompleter!.completeError(
+        const SocketException('Connection attempt cancelled'),
+      );
+    }
   });
 }
 
