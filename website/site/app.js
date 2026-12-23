@@ -2,12 +2,12 @@
   'use strict';
 
   var shaMap = {
-    android_arm64: '96d9ff3601a8867308142af19141cf294842179bdd0e36d0c2895445e89d1fe5',
-    android_universal: 'ad726dcd964ff41098073006da8e08c20c1c578f92965c53be901056169e776a',
-    windows_setup: '68154db9d11fe3cd75d5fe4fd87d777fbb6f6b3cb5eda7c73cbf1321e2c74872',
-    windows_portable: 'f1808f32d78c8178021fabf5778e9dc2db0c1a64bdb12142b4a45c7f6591a4b9',
-    ios_unsigned: '1576036bce2cd5827d7565426c2a08f55353f6fe957721a234da5e17aafdc069',
-    ohos_unsigned: '5e4fc27128067925fdf39296ddc4f30e3c8095ebc42662fb7d468772d3e79ad0'
+    android_arm64: 'b2332266b6f64c12673d0051930c154cff2e9efbb830d30821633b21a8b10b55',
+    android_universal: '684fdfb901d62dccd3223d807277ed25ee48ebd157b8e90bac17a983eafd03e9',
+    windows_setup: 'ab3d1e1414e73c8b501bcf9b41077671da7bab83882b044f5da5846551532935',
+    windows_portable: '29bce14421e98c967c87f204d18ac65a8565a07dc6f0ca89f6bab568219aa242',
+    ios_unsigned: '1af83d5cbfe0379f75c7a7314198f4e3c9bf02172ec6d0e91b6c5b4febbd387d',
+    ohos_unsigned: 'dc933322b0ead12198c6394520886ca5b1b5065c6288cb03756f90dc9ea48196'
   };
 
   var shaLabels = {
@@ -103,7 +103,7 @@
     var hint = document.getElementById('smart-download-hint');
     if (!btn || !label || !hint) return;
 
-    var ver = (manifest && manifest.latestVersion) ? manifest.latestVersion : '1.2.1';
+    var ver = (manifest && manifest.latestVersion) ? manifest.latestVersion : '1.2.2';
     var dl = (manifest && manifest.downloads) ? manifest.downloads : {};
 
     var map = {
@@ -111,7 +111,7 @@
         key: 'android_arm64',
         text: '下载 Android 版',
         file: 'LiteJM-v' + ver + '-android-arm64.apk',
-        defaultSize: '21.6 MB'
+        defaultSize: '21.8 MB'
       },
       windows: {
         key: 'windows_setup',
